@@ -1,11 +1,19 @@
+# Python virtual environments
+.build-venv/
+.venv/
+venv/
+
+# Build outputs
 build/
 dist/
-*.spec
-__pycache__/
-*.pyc
-.env
-*.jks
-*.keystore
-keystore.properties
-local.properties
 
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Secrets and keys
+*.pem
+*.key
+*.p12
+*.pfx
+.env
