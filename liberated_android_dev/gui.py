@@ -1642,7 +1642,8 @@ class App:
         open_url(str(folder))
 
     def show_apk(self):
-        folder = self.project / "app/build/outputs/apk/debug"
+        apk = core.latest_apk(self.project)
+        folder = apk.parent if apk else (self.project / "app/build/outputs/apk/debug")
         open_url(str(folder))
 
     def build(self, mode):

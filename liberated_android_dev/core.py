@@ -1545,12 +1545,84 @@ def stop_gradle(project: Path, progress=None):
                         or "Gradle daemons stopped.")
 
 
+def read_signing_config(project: Path) -> Optional[dict]:
+    """
+    Read release signing credentials from project/keystore.properties or
+    ANDROID_KEYSTORE_* environment variables. Returns None if incomplete.
+    """
+    props: dict[str, str] = {}
+    props_file = project / "keystore.properties"
+    source = "environment"
+    if props_file.is_file():
+        source = "keystore.properties"
+        for raw in props_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            props[key.strip()] = val.strip()
+
+    def pick(prop_key: str, env_key: str) -> str:
+        val = props.get(prop_key, "").strip()
+        return val if val else os.environ.get(env_key, "").strip()
+
+    store_raw = pick("storeFile", "ANDROID_KEYSTORE_PATH")
+    if not store_raw:
+        default_store = Path.home() / "release.keystore"
+        if default_store.is_file():
+            store_raw = str(default_store)
+    store_password = pick("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+    key_alias = pick("keyAlias", "ANDROID_KEY_ALIAS")
+    key_password = pick("keyPassword", "ANDROID_KEY_PASSWORD")
+    if not (store_raw and store_password and key_alias and key_password):
+        return None
+
+    store_file = Path(store_raw).expanduser()
+    if not store_file.is_absolute():
+        store_file = (project / store_file).resolve()
+    if not store_file.is_file():
+        return None
+
+    return {
+        "store_file": store_file,
+        "store_password": store_password,
+        "key_alias": key_alias,
+        "key_password": key_password,
+        "source": source,
+    }
+
+
+def latest_apk(project: Path) -> Optional[Path]:
+    """Return the built APK to install/show, preferring release when present."""
+    release_apk = project / "app/build/outputs/apk/release/app-release.apk"
+    debug_apk = project / "app/build/outputs/apk/debug/app-debug.apk"
+    if read_signing_config(project) and release_apk.exists():
+        return release_apk
+    candidates = [p for p in (release_apk, debug_apk) if p.exists()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
 def local_build(project: Path, progress=None, keep_minutes: int = 0):
     """
-    Build here. keep_minutes=0 stops Gradle straight afterwards; otherwise
-    its daemon stays for faster rebuilds and expires when idle that long.
+    Build here. Uses :app:assembleRelease when a release keystore is configured
+    (keystore.properties or ANDROID_KEYSTORE_* env vars), else assembleDebug.
+    keep_minutes=0 stops Gradle straight afterwards; otherwise its daemon stays
+    for faster rebuilds and expires when idle that long.
     """
     _sync_local_properties(project, progress)
+    signing = read_signing_config(project)
+    task = ":app:assembleRelease" if signing else ":app:assembleDebug"
+    apk = project / (
+        "app/build/outputs/apk/release/app-release.apk" if signing
+        else "app/build/outputs/apk/debug/app-debug.apk"
+    )
+    if signing:
+        _reporter(progress)(
+            f"Release keystore found ({signing['source']}, alias "
+            f"'{signing['key_alias']}'); building signed release APK."
+        )
     # Kotlin compiles inside Gradle, so no separate daemon lingers.
     args = [_wrapper(project), "--console=plain",
             "-Pkotlin.compiler.execution.strategy=in-process"]
@@ -1559,7 +1631,7 @@ def local_build(project: Path, progress=None, keep_minutes: int = 0):
                  f"-Dorg.gradle.daemon.idletimeout={keep_minutes * 60000}"]
     else:
         args += ["--no-daemon"]
-    args.append(":app:assembleDebug")
+    args.append(task)
     env = _build_env(project)
     try:
         if progress:
@@ -1570,7 +1642,6 @@ def local_build(project: Path, progress=None, keep_minutes: int = 0):
         if keep_minutes <= 0:
             stop_gradle(project, progress)
 
-    apk = project / "app/build/outputs/apk/debug/app-debug.apk"
     if not apk.exists():
         raise DevError("Gradle completed but the expected APK was not found.")
     return apk
@@ -1700,22 +1771,37 @@ def _failure_summary(log: str) -> str:
     return "\n".join(lines[-15:])
 
 
-def resign_with_local_key(apk: Path, project: Path) -> bool:
+def resign_with_local_key(
+    apk: Path, project: Path, signing: Optional[dict] = None
+) -> Optional[str]:
     """
-    Each cloud machine has a new debug key, so Android would refuse to update
-    the app on the phone. Sign with this computer's debug key instead.
+    Re-sign a cloud-built APK with the project's release keystore when
+    configured (keystore.properties or ANDROID_KEYSTORE_* env vars), else with
+    this computer's debug keystore. Returns a description of the key used, or
+    None when build-tools or JDK are missing.
     """
     sdk = android_sdk(project)
     jdk, _ = find_jdk()
     if not sdk or not jdk:
-        return False
+        return None
     tools = sorted((sdk / "build-tools").glob("*/apksigner"),
                    key=lambda p: _version_key(p.parent.name))
     if not tools:
-        return False
-    store = Path.home() / ".android" / "debug.keystore"
+        return None
     env = {"JAVA_HOME": str(jdk),
            "PATH": f"{jdk / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+    if signing:
+        env["_LAD_KS_PASS"] = signing["store_password"]
+        env["_LAD_KEY_PASS"] = signing["key_password"]
+        run([tools[-1], "sign", "--ks", signing["store_file"],
+             "--ks-pass", "env:_LAD_KS_PASS",
+             "--key-pass", "env:_LAD_KEY_PASS",
+             "--ks-key-alias", signing["key_alias"],
+             apk], env=env, timeout=300)
+        return (f"your release keystore ({signing['source']}, alias "
+                f"'{signing['key_alias']}')")
+
+    store = Path.home() / ".android" / "debug.keystore"
     if not store.exists():
         store.parent.mkdir(parents=True, exist_ok=True)
         run([jdk / "bin/keytool", "-genkeypair", "-keystore", store,
@@ -1726,7 +1812,7 @@ def resign_with_local_key(apk: Path, project: Path) -> bool:
     run([tools[-1], "sign", "--ks", store, "--ks-pass", "pass:android",
          "--key-pass", "pass:android", "--ks-key-alias", "androiddebugkey",
          apk], env=env, timeout=300)
-    return True
+    return "this computer's debug key"
 
 
 def cloud_build(project: Path, progress=None):
@@ -1757,7 +1843,11 @@ def cloud_build(project: Path, progress=None):
     report("Taking a snapshot of your current files…")
     sha = _snapshot_commit(project)
     branch = f"{BUILD_PREFIX}{time.strftime('%Y%m%d-%H%M%S')}-{sha[:7]}"
-    dest = project / "app/build/outputs/apk/debug"
+    signing = read_signing_config(project)
+    dest = project / (
+        "app/build/outputs/apk/release" if signing
+        else "app/build/outputs/apk/debug"
+    )
 
     _pending(project, add=branch)
     try:
@@ -1819,14 +1909,15 @@ def cloud_build(project: Path, progress=None):
             apks = sorted(Path(temp).rglob("*.apk"))
             if not apks:
                 raise DevError("The build produced no APK.")
-            target = dest / "app-debug.apk"
+            target = dest / ("app-release.apk" if signing else "app-debug.apk")
             shutil.copy2(apks[0], target)
     finally:
         _remove_cloud_build(project, repo, branch, report)
 
     try:
-        if resign_with_local_key(target, project):
-            report("Signed with this computer's debug key.")
+        signed_with = resign_with_local_key(target, project, signing)
+        if signed_with:
+            report(f"Signed with {signed_with}.")
         else:
             report("Note: build-tools or JDK missing, so the cloud's signing "
                    "key was kept. Updating an installed app may fail.")
@@ -1876,9 +1967,9 @@ def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
     adb = find_adb(project)
     if not adb:
         raise DevError("ADB was not found. Install Android platform-tools.")
-    apk = apk or (project / "app/build/outputs/apk/debug/app-debug.apk")
-    if not apk.exists():
-        raise DevError(f"APK not found: {apk}\nBuild the app first.")
+    apk = apk or latest_apk(project)
+    if not apk or not apk.exists():
+        raise DevError("APK not found. Build the app first.")
 
     run([adb, "start-server"], project, timeout=60)
     lines = run([adb, "devices"], project, timeout=60).stdout.splitlines()[1:]
@@ -1938,7 +2029,9 @@ def project_status(project: Path) -> dict:
     info = detect_project(project)
     info.update(branches=[], changes=0, ahead=None, behind=0,
                 commits=False, old_workflow=False)
-    info["apk"] = (project / "app/build/outputs/apk/debug/app-debug.apk").exists()
+    info["apk"] = latest_apk(project) is not None
+    signing = read_signing_config(project)
+    info["signing"] = signing["source"] if signing else None
     if info["git"] and which("git"):
         info["commits"] = has_commits(project)
         info["changes"] = len(changed_files(project))

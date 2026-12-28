@@ -73,10 +73,28 @@ adding it to a public repository.
 - The APK is downloaded, then the branch, run, logs and artifact are deleted,
   also after a failure or **Stop**. GitHub may still keep unreferenced data for
   a while and record the activity.
-- The APK is re-signed with this computer's debug key, when a JDK and
-  build-tools are present, so it can update an earlier install.
+- The APK is re-signed locally when a JDK and build-tools are present: with
+  your release keystore if configured (see below), or with this computer's
+  debug key otherwise, so it can update an earlier install.
  
-The result is `app/build/outputs/apk/debug/app-debug.apk`.
+The result is `app/build/outputs/apk/release/app-release.apk` when a release
+keystore is configured, or `app/build/outputs/apk/debug/app-debug.apk` otherwise.
+ 
+### Release keystore signing
+ 
+If a project has a `keystore.properties` file (`storeFile`, `storePassword`,
+`keyAlias`, `keyPassword`) or the `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (and optional
+`ANDROID_KEYSTORE_PATH`, defaulting to `~/release.keystore`) environment
+variables set:
+ 
+- **Build locally** runs `:app:assembleRelease` and outputs a signed
+  `app-release.apk`.
+- **Build APK in the cloud** still leaves `*.keystore` and `keystore.properties`
+  out of the uploaded snapshot, then re-signs the downloaded APK locally with
+  your release keystore (passing passwords via environment variables, never
+  command-line arguments).
+- **Install on phone** and **Show APK** automatically use `app-release.apk`.
  
 ### Actions usage
  
