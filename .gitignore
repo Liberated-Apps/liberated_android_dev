@@ -1,0 +1,11 @@
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+.env
+*.jks
+*.keystore
+keystore.properties
+local.properties
+

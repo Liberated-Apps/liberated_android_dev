@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "liberated-android-dev"
+version = "0.1.0"
+description = "A beginner-friendly desktop and command-line Android development manager"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+android-dev = "liberated_android_dev.cli:main"
+liberated-android-dev = "liberated_android_dev.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["liberated_android_dev*"]

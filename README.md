@@ -1,0 +1,140 @@
+# Liberated Android Dev
+ 
+Create, build and test Android apps from a desktop app or the command line.
+Both use the same engine (`liberated_android_dev/core.py`).
+ 
+Developed for Linux Mint. Windows and macOS are not supported at present.
+ 
+## Build and run
+ 
+```bash
+./scripts/build-linux.sh
+./dist/LiberatedAndroidDev        # desktop app
+./dist/android-dev --help         # command line
+```
+ 
+From source (Python 3.10+ with Tkinter, no third-party packages):
+ 
+```bash
+python3 main.py
+python3 -m liberated_android_dev --help
+```
+ 
+## What you need
+ 
+| Tool | Needed for | If missing |
+|---|---|---|
+| Google Android CLI | creating apps | the app offers to run Google's installer |
+| Git | version control and cloud builds | offered through `apt` |
+| GitHub CLI (`gh`) | GitHub | installed into `~/.local/bin` |
+| JDK 17+ and Android SDK | building on this computer | offered when needed |
+| ADB (`platform-tools`) | installing on a phone | offered when needed |
+ 
+Nothing is installed without asking. A cloud build needs no local JDK or SDK.
+If the wrong SDK is detected, use **Choose SDK folder…** in the new-app window,
+or `android-dev sdk "/path/to/Android SDK"`.
+ 
+## Everyday workflow
+ 
+1. **New app…** (shows "Hello Android") or **Open project…**
+2. **Show code** opens the folder with your Kotlin files.
+3. Sign in to GitHub and **Publish** once.
+4. Edit, then **Build APK in the cloud** or **Build locally**.
+5. **Install on phone** and test.
+6. When the work is worth keeping: **Commit**, then **Push**.
+ 
+Building and version control are separate. Branches are optional;
+**Merge into main** can delete the branch afterwards.
+ 
+## Settings
+ 
+**Settings…** holds the Android SDK folder (empty means automatic), your
+projects folder (**Open project** then lists what is in it) and the agent kit
+template. From a terminal: `android-dev config`.
+ 
+## Agent kit
+ 
+Any GitHub repository you can read can be the template (`owner/repository`).
+ 
+- New repository: tick **Add agent kit** in the publish review window.
+- Existing project: **Agent kit…** adds it on a new branch, which you can keep
+  for review, or merge into main and then delete or keep.
+ 
+Only missing files are copied; yours are never overwritten. Workflow files are
+left out, and no script from the template is run. Check the template before
+adding it to a public repository.
+ 
+## Cloud builds
+ 
+- Your current files, committed or not, are uploaded as a snapshot to a
+  temporary `cloud-build/…` branch. Ignored files and common secret files
+  (`.env`, keystores) that are not already tracked are left out.
+- Your local branches, history and staged files are not changed.
+- The APK is downloaded, then the branch, run, logs and artifact are deleted,
+  also after a failure or **Stop**. GitHub may still keep unreferenced data for
+  a while and record the activity.
+- The APK is re-signed with this computer's debug key, when a JDK and
+  build-tools are present, so it can update an earlier install.
+ 
+The result is `app/build/outputs/apk/debug/app-debug.apk`.
+ 
+### Actions usage
+ 
+You are shown this month's usage and the previous build's minutes, and asked to
+continue, before each cloud build. Public repositories are free.
+ 
+GitHub reports minutes used, not a balance, so "left" is an estimate based on
+your plan's included minutes (click the usage line to correct it). Reading
+usage needs the GitHub `user` permission, which also allows editing your
+profile. It is optional. Organisation usage may only be visible to owners.
+ 
+## Local builds and background processes
+ 
+- **Keep Gradle running** `0` stops Gradle after each build. A higher number
+  keeps it for faster rebuilds until it has been idle that many minutes.
+- **Stop now** ends all your Gradle and Kotlin daemons, including those of
+  Android Studio or other projects.
+- The ADB server is stopped after installing (this also affects other tools
+  using ADB).
+- The panel under Activity shows RAM and CPU for the app and related processes.
+ 
+## Add to the application menu
+ 
+Press **Add to app menu**, or run `./dist/android-dev desktop`. This writes
+`~/.local/share/applications/liberated-android-dev.desktop` and an icon.
+Keep the program where it is; if you move it, use **Update menu entry**.
+ 
+## Command line
+ 
+Run in the project folder, or add `--project PATH` before the command.
+ 
+| Command | Purpose |
+|---|---|
+| `check-env`, `sdk PATH` | check tools, choose the SDK |
+| `create --name N --application-id ID --output DIR` | new app |
+| `detect`, `code [--print]` | check project, open code folder |
+| `login`, `publish --owner O --repo R [--visibility V]` | GitHub |
+| `build [--mode cloud\|local] [--keep-gradle MIN] [--yes]` | build |
+| `install [--reinstall]` | install on phone |
+| `usage [--grant]` | Actions usage |
+| `stop-daemons` | stop Gradle and Kotlin daemons |
+| `init`, `status`, `commit -m MSG [--push]`, `push`, `pull` | Git |
+| `start NAME`, `switch NAME`, `merge [--keep-branch]` | branches |
+| `config [--projects-folder DIR] [--template O/R] [--sdk DIR]` | settings |
+| `kit [--mode branch\|merge\|merge-keep]`, `publish --agent-kit` | agent kit |
+| `desktop` | add to application menu |
+ 
+Changes from earlier versions: `init` no longer creates a workflow, and `merge`
+no longer requires a cloud build and deletes the branch unless told not to.
+ 
+## Project requirements
+ 
+A conventional Android project with a Gradle wrapper, `settings.gradle(.kts)`
+and an `app/` module. New apps need a minimum SDK of 23 or newer.
+ 
+## Safety
+ 
+- No commit is made to your project without an action or confirmation from you.
+- Existing GitHub history is never force-pushed over.
+- This is not a backup. Commit and push work you want to keep.
+ 
