@@ -21,7 +21,6 @@ from . import core
 PAGE, CARD, INK, GREY = "#f2f3f5", "#ffffff", "#1d2129", "#5f6673"
 LINE, HOVER = "#d5d9e0", "#e9ecf1"
 GREEN, RED, BLUE, BLUE_DARK = "#137a3b", "#b3261e", "#1f5fbf", "#174a96"
-PACKAGE_RE = r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"
 MAX_LOG_LINES = 5000
 
 
@@ -75,26 +74,23 @@ def pick_directory(parent, title, start):
     while not start.is_dir() and start != start.parent:
         start = start.parent
     if shutil.which("zenity"):
-        process = subprocess.Popen(
+        result = subprocess.run(
             ["zenity", "--file-selection", "--directory", f"--title={title}",
-             f"--filename={start}/"], text=True, env=core._child_env(),
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        while process.poll() is None:      # keep the window responsive
-            parent.update()
-            parent.after(30)
-        return process.stdout.read().strip()
+             f"--filename={start}/"],
+            text=True,
+            env=core.child_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return (result.stdout or "").strip() if result.returncode == 0 else ""
     return filedialog.askdirectory(title=title, parent=parent,
                                    initialdir=str(start), mustexist=True)
 
 
 def open_url(url):
-    """Open the browser with a clean environment and no terminal noise."""
-    try:
-        subprocess.Popen(["xdg-open", url], env=core._child_env(),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        webbrowser.open(url)
+    """Open the browser or folder with a clean environment."""
+    core.open_external(url)
 
 
 class App:
@@ -1946,27 +1942,21 @@ class NewProjectDialog:
             self.set_working(True, "Installing components…")
 
     def create(self):
-        name = self.name.get().strip()
-        package = self.package.get().strip()
-        destination = self.destination.get().strip()
-        minimum = self.min_sdk.get().strip()
-        error = None
-        if not name:
-            error = "Enter an application name."
-        elif not re.fullmatch(PACKAGE_RE, package):
-            error = "Use an application ID such as com.example.myapp."
-        elif not minimum.isdigit() or not 23 <= int(minimum) <= 100:
-            error = "Minimum SDK must be a whole number from 23 to 100."
-        elif not destination:
-            error = "Choose a destination folder."
-        if error:
-            messagebox.showerror("Check the form", error, parent=self.window)
+        try:
+            name, package, min_sdk, destination = core.validate_new_project(
+                self.name.get(),
+                self.package.get(),
+                self.min_sdk.get(),
+                self.destination.get(),
+            )
+        except core.DevError as exc:
+            messagebox.showerror("Check the form", str(exc), parent=self.window)
             return
 
         if self.app._run_task(
                 "Create Android app",
                 lambda progress: core.create_android_project(
-                    name=name, application_id=package, min_sdk=int(minimum),
+                    name=name, application_id=package, min_sdk=min_sdk,
                     destination=destination, progress=progress),
                 require_project=False, on_success=self.completed,
                 refresh=False, on_error=self.failed,

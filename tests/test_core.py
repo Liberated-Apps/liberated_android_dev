@@ -209,6 +209,42 @@ class TestTemplateAndProjects(unittest.TestCase):
                 self.assertEqual(saved["name"], "MyApp")
                 self.assertEqual(saved["last_cloud_minutes"], 2)
                 self.assertTrue(json.loads(settings_file.read_text()))
+                recents = core.recent_projects()
+                self.assertEqual(len(recents), 1)
+                self.assertEqual(recents[0]["name"], "MyApp")
+
+    def test_validate_new_project(self):
+        name, pkg, sdk, dest = core.validate_new_project(
+            " Demo ", " com.example.demo ", "26", "/tmp/demo"
+        )
+        self.assertEqual((name, pkg, sdk), ("Demo", "com.example.demo", 26))
+        self.assertEqual(dest, Path("/tmp/demo").resolve())
+        with self.assertRaises(core.DevError):
+            core.validate_new_project("", "com.example.demo", 26, "/tmp/demo")
+        with self.assertRaises(core.DevError):
+            core.validate_new_project("Demo", "badpkg", 26, "/tmp/demo")
+        with self.assertRaises(core.DevError):
+            core.validate_new_project("Demo", "com.example.demo", 20, "/tmp/demo")
+
+    def test_find_apk_and_freshness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            self.assertIsNone(core.find_apk(proj))
+            flavor_apk = proj / "app/build/outputs/apk/free/debug/app-free-debug.apk"
+            flavor_apk.parent.mkdir(parents=True, exist_ok=True)
+            flavor_apk.write_bytes(b"apk")
+            self.assertEqual(core.find_apk(proj), flavor_apk)
+            fresh = core.apk_freshness(proj)
+            self.assertEqual(fresh["path"], flavor_apk)
+            self.assertFalse(fresh["stale"])
+            src = proj / "app/src/main/java/MainActivity.kt"
+            src.parent.mkdir(parents=True, exist_ok=True)
+            src.write_text("class MainActivity", encoding="utf-8")
+            # Bump source mtime ahead of APK mtime
+            apk_mtime = flavor_apk.stat().st_mtime
+            import os
+            os.utime(src, (apk_mtime + 10, apk_mtime + 10))
+            self.assertTrue(core.apk_freshness(proj)["stale"])
 
 
 if __name__ == "__main__":

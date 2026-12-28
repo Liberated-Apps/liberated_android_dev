@@ -1,5 +1,4 @@
 import argparse
-import subprocess
 import sys
 
 from pathlib import Path
@@ -21,12 +20,7 @@ def _confirm(question, assume_yes=False):
 
 
 def _open(target):
-    try:
-        subprocess.Popen(["xdg-open", str(target)], env=core._child_env(),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        pass
+    core.open_external(target)
 
 
 def _login(scope="workflow", refresh=False):

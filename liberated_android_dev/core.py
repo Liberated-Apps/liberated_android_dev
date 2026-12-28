@@ -31,6 +31,7 @@ ANDROID_CLI_INSTALLER = (
 )
 DEVICE_LOGIN_URL = "https://github.com/login/device"
 VISIBILITIES = ("private", "public", "internal")
+PACKAGE_RE = r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+"
 
 # Desktop launchers often omit ~/.local/bin, where the Android CLI and a
 # per-user GitHub CLI live.
@@ -53,10 +54,11 @@ class Cancelled(DevError):
 # ---------------------------------------------------------------------------
 
 _active: set = set()
+_active_lock = threading.Lock()
 _cancel = threading.Event()
 
 
-def _child_env(extra=None) -> dict:
+def child_env(extra=None) -> dict:
     env = dict(os.environ)
     # A PyInstaller executable changes LD_LIBRARY_PATH, which can break
     # system programs such as git, gh and java. Restore the original.
@@ -76,6 +78,29 @@ def _child_env(extra=None) -> dict:
     return env
 
 
+_child_env = child_env
+
+
+def open_external(target: str | Path) -> bool:
+    """Open a URL or folder using the desktop handler without terminal noise."""
+    target_str = str(target)
+    try:
+        subprocess.Popen(
+            ["xdg-open", target_str],
+            env=child_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except OSError:
+        if target_str.startswith(("http://", "https://")):
+            import webbrowser
+            return bool(webbrowser.open(target_str))
+        return False
+
+
 def run(args, cwd=None, check=True, capture=True, timeout=None, env=None):
     """Run a command safely, preserving paths containing spaces."""
     args = [str(x) for x in args]
@@ -89,7 +114,7 @@ def run(args, cwd=None, check=True, capture=True, timeout=None, env=None):
             stdout=subprocess.PIPE if capture else None,
             stderr=subprocess.PIPE if capture else None,
             timeout=timeout,
-            env=_child_env(env),
+            env=child_env(env),
         )
     except FileNotFoundError:
         raise DevError(f"Required command not found: {args[0]}")
@@ -117,7 +142,9 @@ def _kill(process):
 def cancel_running():
     """Stop the current cancellable operation (login or build)."""
     _cancel.set()
-    for process in list(_active):
+    with _active_lock:
+        running = list(_active)
+    for process in running:
         _kill(process)
 
 
@@ -138,12 +165,13 @@ def stream(args, cwd=None, on_line=None, timeout=3600, env=None):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             start_new_session=os.name != "nt",
-            env=_child_env(env),
+            env=child_env(env),
         )
     except FileNotFoundError:
         raise DevError(f"Required command not found: {args[0]}")
 
-    _active.add(process)
+    with _active_lock:
+        _active.add(process)
     timed_out = threading.Event()
 
     def expire():
@@ -163,7 +191,8 @@ def stream(args, cwd=None, on_line=None, timeout=3600, env=None):
         code = process.wait()
     finally:
         timer.cancel()
-        _active.discard(process)
+        with _active_lock:
+            _active.discard(process)
         process.stdout.close()
 
     if _cancel.is_set():
@@ -337,14 +366,35 @@ def _platform_key(package: str):
 
 
 SETTINGS_FILE = STATE_DIR / "settings.json"
+_storage_lock = threading.Lock()
 
 
-def _settings() -> dict:
+def _read_json(path: Path) -> dict:
     try:
-        data = json.loads(SETTINGS_FILE.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _write_json(path: Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+    )
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _settings() -> dict:
+    with _storage_lock:
+        return _read_json(SETTINGS_FILE)
 
 
 def set_sdk_path(path: str | Path) -> Path:
@@ -355,10 +405,10 @@ def set_sdk_path(path: str | Path) -> Path:
         raise DevError(
             f"{path} does not look like an Android SDK folder. Choose the "
             "folder that contains 'platforms' or 'build-tools'.")
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    data = _settings()
-    data["sdk_path"] = str(path)
-    SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+    with _storage_lock:
+        data = _read_json(SETTINGS_FILE)
+        data["sdk_path"] = str(path)
+        _write_json(SETTINGS_FILE, data)
     return path
 
 
@@ -712,6 +762,35 @@ def ensure_hello_android(project: Path) -> bool:
     return True
 
 
+def validate_new_project(
+    name: str,
+    application_id: str,
+    min_sdk: int | str,
+    destination: str | Path,
+) -> tuple[str, str, int, Path]:
+    """Validate new Android project parameters and return normalized values."""
+    name = str(name).strip()
+    application_id = str(application_id).strip()
+    dest_str = str(destination).strip()
+
+    if not name:
+        raise DevError("App name cannot be empty.")
+    if not re.fullmatch(PACKAGE_RE, application_id):
+        raise DevError(
+            "Invalid application ID. Use a package name such as "
+            "com.example.myapp."
+        )
+    try:
+        min_sdk_int = int(str(min_sdk).strip())
+    except (TypeError, ValueError):
+        raise DevError("Minimum SDK must be a whole number.")
+    if min_sdk_int < 23 or min_sdk_int > 100:
+        raise DevError("Minimum SDK must be between 23 and 100.")
+    if not dest_str:
+        raise DevError("Choose a destination folder.")
+    return name, application_id, min_sdk_int, Path(dest_str).expanduser().resolve()
+
+
 def create_android_project(
     name: str,
     application_id: str,
@@ -720,26 +799,9 @@ def create_android_project(
     progress=None,
 ) -> dict:
     """Generate and validate a new Android app using Google's Android CLI."""
-    name = name.strip()
-    application_id = application_id.strip()
-    destination = Path(destination).expanduser().resolve()
-
-    if not name:
-        raise DevError("App name cannot be empty.")
-    if not re.fullmatch(
-        r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+",
-        application_id,
-    ):
-        raise DevError(
-            "Invalid application ID. Use a package name such as "
-            "com.example.myapp."
-        )
-    try:
-        min_sdk = int(min_sdk)
-    except (TypeError, ValueError):
-        raise DevError("Minimum SDK must be a whole number.")
-    if min_sdk < 23 or min_sdk > 100:
-        raise DevError("Minimum SDK must be between 23 and 100.")
+    name, application_id, min_sdk, destination = validate_new_project(
+        name, application_id, min_sdk, destination
+    )
 
     if not which("android"):
         raise DevError("Google's Android CLI is needed to create a project.")
@@ -968,13 +1030,6 @@ def set_git_identity(project: Path, name: str, email: str):
             run(["git", "config", "--local", key, new], project)
 
 
-def create_initial_commit(project: Path, message="Initial commit"):
-    init_git(project)
-    if has_commits(project):
-        raise DevError("This repository already has commits.")
-    return git_commit(project, message)
-
-
 def git_status(project: Path):
     if not (project / ".git").exists():
         return "Not a Git repository."
@@ -1127,29 +1182,6 @@ def workflow_state(project: Path) -> str:
     if first == _MARKER + hashlib.sha256(body.encode()).hexdigest():
         return "outdated"
     return "custom"
-
-
-def configure_cloud(project: Path, replace_custom=True):
-    """Write the workflow; a custom file is always backed up before changes."""
-    wf = project / WORKFLOW_REL
-    state = workflow_state(project)
-    if state == "current" or (state == "custom" and not replace_custom):
-        return wf
-    wf.parent.mkdir(parents=True, exist_ok=True)
-
-    if state == "custom":
-        content = wf.read_bytes()
-        backups = list(wf.parent.glob(wf.name + ".bak*"))
-        if not any(b.read_bytes() == content for b in backups):
-            backup = wf.with_name(wf.name + ".bak")
-            number = 1
-            while backup.exists():
-                backup = wf.with_name(f"{wf.name}.bak{number}")
-                number += 1
-            shutil.copy2(wf, backup)
-
-    wf.write_text(workflow_text(), encoding="utf-8")
-    return wf
 
 
 # ---------------------------------------------------------------------------
@@ -1412,7 +1444,7 @@ def publish_plan(project: Path, owner: str, repo: str, visibility: str) -> dict:
 def publish_project(
     project: Path, owner: str, repo: str, visibility: str, *,
     connect_existing=False, replace_remote=False, confirm_commit=False,
-    replace_workflow=False, progress=None, template="",
+    progress=None, template="",
 ) -> dict:
     """Publish safely. Every risky step requires an explicit consent flag."""
     report = _reporter(progress)
@@ -1545,6 +1577,60 @@ def stop_gradle(project: Path, progress=None):
                         or "Gradle daemons stopped.")
 
 
+def find_apk(project: Path) -> Optional[Path]:
+    """Return the default debug APK, or the newest APK under outputs/apk."""
+    default = project / "app/build/outputs/apk/debug/app-debug.apk"
+    if default.is_file():
+        return default
+    apk_root = project / "app/build/outputs/apk"
+    if not apk_root.is_dir():
+        return None
+    candidates = [p for p in apk_root.rglob("*.apk") if p.is_file()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
+def apk_freshness(project: Path) -> dict:
+    """Return APK path, build timestamp, and whether source files are newer."""
+    apk = find_apk(project)
+    if not apk:
+        return {"path": None, "mtime": None, "stale": False}
+    try:
+        apk_mtime = apk.stat().st_mtime
+    except OSError:
+        return {"path": None, "mtime": None, "stale": False}
+    stale = False
+    roots = [project / "app/src"]
+    extra_files = [
+        project / "app/build.gradle.kts",
+        project / "app/build.gradle",
+        project / "gradle/libs.versions.toml",
+    ]
+    for path in extra_files:
+        try:
+            if path.is_file() and path.stat().st_mtime > apk_mtime:
+                stale = True
+                break
+        except OSError:
+            continue
+    if not stale:
+        for base in roots:
+            if not base.is_dir():
+                continue
+            for item in base.rglob("*"):
+                if item.suffix in (".kt", ".java", ".xml", ".kts", ".gradle"):
+                    try:
+                        if item.stat().st_mtime > apk_mtime:
+                            stale = True
+                            break
+                    except OSError:
+                        continue
+            if stale:
+                break
+    return {"path": apk, "mtime": apk_mtime, "stale": stale}
+
+
 def local_build(project: Path, progress=None, keep_minutes: int = 0):
     """
     Build here. keep_minutes=0 stops Gradle straight afterwards; otherwise
@@ -1570,23 +1656,10 @@ def local_build(project: Path, progress=None, keep_minutes: int = 0):
         if keep_minutes <= 0:
             stop_gradle(project, progress)
 
-    apk = project / "app/build/outputs/apk/debug/app-debug.apk"
-    if not apk.exists():
+    apk = find_apk(project)
+    if not apk:
         raise DevError("Gradle completed but the expected APK was not found.")
     return apk
-
-
-def _runs(project, branch, sha, fields):
-    r = _gh(project, "run", "list", "--workflow", "android.yml",
-            "--branch", branch, "--commit", sha, "--limit", "20",
-            "--json", fields, check=False)
-    if r.returncode:
-        return []
-    try:
-        return [x for x in json.loads(r.stdout or "[]")
-                if x.get("headSha") == sha]
-    except (ValueError, TypeError, AttributeError):
-        return []
 
 
 def _pause(seconds):
@@ -1633,18 +1706,18 @@ def _snapshot_commit(project: Path) -> str:
 
 
 def _pending(project: Path, add=None, remove=None) -> list[str]:
-    data = _settings()
-    everything = data.setdefault("pending", {})
-    branches = everything.get(str(project), [])
-    if add:
-        branches = [*branches, add]
-    if remove:
-        branches = [b for b in branches if b != remove]
-    if add or remove:
-        everything[str(project)] = branches
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
-        SETTINGS_FILE.write_text(json.dumps(data, indent=2))
-    return branches
+    with _storage_lock:
+        data = _read_json(SETTINGS_FILE)
+        everything = data.setdefault("pending", {})
+        branches = list(everything.get(str(project), []))
+        if add:
+            branches = [*branches, add]
+        if remove:
+            branches = [b for b in branches if b != remove]
+        if add or remove:
+            everything[str(project)] = branches
+            _write_json(SETTINGS_FILE, data)
+        return branches
 
 
 def _runs_on(project, repo, branch):
@@ -1876,9 +1949,9 @@ def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
     adb = find_adb(project)
     if not adb:
         raise DevError("ADB was not found. Install Android platform-tools.")
-    apk = apk or (project / "app/build/outputs/apk/debug/app-debug.apk")
-    if not apk.exists():
-        raise DevError(f"APK not found: {apk}\nBuild the app first.")
+    apk = apk or find_apk(project)
+    if not apk or not apk.exists():
+        raise DevError("APK not found. Build the app first.")
 
     run([adb, "start-server"], project, timeout=60)
     lines = run([adb, "devices"], project, timeout=60).stdout.splitlines()[1:]
@@ -1899,13 +1972,16 @@ def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
     package = ""
     sdk = android_sdk(project)
     if sdk:
-        tools = sorted((sdk / "build-tools").glob("*/aapt"),
-                       key=lambda p: _version_key(p.parent.name))
-        if tools:
-            out = run([tools[-1], "dump", "badging", apk],
-                      project, check=False).stdout
-            m = re.search(r"(?m)^package: name='([^']+)'", out)
-            package = m.group(1) if m else ""
+        for tool_name in ("aapt2", "aapt"):
+            tools = sorted((sdk / "build-tools").glob(f"*/{tool_name}"),
+                           key=lambda p: _version_key(p.parent.name))
+            if tools:
+                out = run([tools[-1], "dump", "badging", apk],
+                          project, check=False).stdout
+                m = re.search(r"(?m)^package: name='([^']+)'", out)
+                if m:
+                    package = m.group(1)
+                    break
 
     if reinstall and package:
         run([*device, "uninstall", package], project, check=False, timeout=120)
@@ -1926,19 +2002,16 @@ def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
     return package
 
 
-def successful_build_exists(project: Path, branch: str, sha: str):
-    return any(
-        x.get("status") == "completed" and x.get("conclusion") == "success"
-        for x in _runs(project, branch, sha, "headSha,status,conclusion")
-    )
-
-
 def project_status(project: Path) -> dict:
     """Local state for the interface. No network access."""
     info = detect_project(project)
     info.update(branches=[], changes=0, ahead=None, behind=0,
                 commits=False, old_workflow=False)
-    info["apk"] = (project / "app/build/outputs/apk/debug/app-debug.apk").exists()
+    freshness = apk_freshness(project)
+    info["apk"] = bool(freshness["path"])
+    info["apk_path"] = str(freshness["path"]) if freshness["path"] else None
+    info["apk_mtime"] = freshness["mtime"]
+    info["apk_stale"] = freshness["stale"]
     if info["git"] and which("git"):
         info["commits"] = has_commits(project)
         info["changes"] = len(changed_files(project))
@@ -2145,10 +2218,10 @@ def preference(key: str, default=None):
 
 
 def set_preference(key: str, value):
-    data = _settings()
-    data[key] = value
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+    with _storage_lock:
+        data = _read_json(SETTINGS_FILE)
+        data[key] = value
+        _write_json(SETTINGS_FILE, data)
 
 
 def actions_usage(owner: str) -> dict:
@@ -2403,9 +2476,10 @@ def install_desktop_entry() -> Path:
 
 def clear_sdk_path():
     """Return to automatic SDK detection."""
-    data = _settings()
-    if data.pop("sdk_path", None) is not None:
-        SETTINGS_FILE.write_text(json.dumps(data, indent=2))
+    with _storage_lock:
+        data = _read_json(SETTINGS_FILE)
+        if data.pop("sdk_path", None) is not None:
+            _write_json(SETTINGS_FILE, data)
 
 
 def set_projects_folder(path: str) -> str:
@@ -2565,11 +2639,8 @@ def add_agent_kit(project: Path, template: str, mode: str = "branch",
 # ---------------------------------------------------------------------------
 
 def _load_state() -> dict:
-    try:
-        data = json.loads(STATE_FILE.read_text())
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    with _storage_lock:
+        return _read_json(STATE_FILE)
 
 
 def project_settings(path: Path) -> dict:
@@ -2577,10 +2648,29 @@ def project_settings(path: Path) -> dict:
 
 
 def save_project(path: Path, **extra):
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    data = _load_state()
-    entry = data.get(str(path.resolve()), {})
-    entry.update(name=path.name, last_opened=int(time.time()), **extra)
-    data[str(path.resolve())] = entry
-    STATE_FILE.write_text(json.dumps(data, indent=2))
+    resolved = str(path.resolve())
+    with _storage_lock:
+        data = _read_json(STATE_FILE)
+        entry = data.get(resolved, {})
+        entry.update(name=path.name, last_opened=int(time.time()), **extra)
+        data[resolved] = entry
+        _write_json(STATE_FILE, data)
+
+
+def recent_projects(limit: int = 10) -> list[dict]:
+    """Return recently opened Android projects that still exist on disk."""
+    items = []
+    for raw_path, entry in _load_state().items():
+        if not isinstance(entry, dict):
+            continue
+        p = Path(raw_path)
+        if not p.is_dir():
+            continue
+        items.append({
+            "path": raw_path,
+            "name": entry.get("name") or p.name,
+            "last_opened": int(entry.get("last_opened") or 0),
+        })
+    items.sort(key=lambda x: x["last_opened"], reverse=True)
+    return items[:limit]
 
