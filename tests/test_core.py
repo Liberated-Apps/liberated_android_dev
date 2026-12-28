@@ -198,9 +198,9 @@ class TestTemplateAndProjects(unittest.TestCase):
             proj = Path(tmp) / "MyApp"
             proj.mkdir()
             with (
-                mock.patch.object(core, "STATE_DIR", state_dir),
-                mock.patch.object(core, "SETTINGS_FILE", settings_file),
-                mock.patch.object(core, "STATE_FILE", state_file),
+                mock.patch.object(core.storage, "STATE_DIR", state_dir),
+                mock.patch.object(core.storage, "SETTINGS_FILE", settings_file),
+                mock.patch.object(core.storage, "STATE_FILE", state_file),
             ):
                 core.set_preference("gradle_keep_minutes", 15)
                 self.assertEqual(core.preference("gradle_keep_minutes"), 15)
