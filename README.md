@@ -1,7 +1,7 @@
 # Liberated Android Dev
  
 Create, build and test Android apps from a desktop app or the command line.
-Both use the same engine (`liberated_android_dev/core.py`).
+Both use the same engine (`liberated_android_dev/core/`).
  
 Developed for Linux Mint. Windows and macOS are not supported at present.
  
@@ -36,21 +36,32 @@ or `android-dev sdk "/path/to/Android SDK"`.
  
 ## Everyday workflow
  
-1. **New app…** (shows "Hello Android") or **Open project…**
+1. **New app…** (shows "Hello Android"), **Open…**, or pick from **Recent**.
 2. **Show code** opens the folder with your Kotlin files.
 3. Sign in to GitHub and **Publish** once.
-4. Edit, then **Build APK in the cloud** or **Build locally**.
+4. Edit, then **Build APK in the cloud** or **Build locally**. An indicator
+   shows when the APK was built and warns if source files changed afterwards.
 5. **Install on phone** and test.
-6. When the work is worth keeping: **Commit**, then **Push**.
+6. When the work is worth keeping: **Commit** (with optional Conventional
+   Commit prefixes), then **Push**.
  
 Building and version control are separate. Branches are optional;
 **Merge into main** can delete the branch afterwards.
+
+### Desktop shortcuts & UI tips
+
+- Shortcuts: `Ctrl+N` (New app), `Ctrl+O` (Open project), `Ctrl+B` (Build),
+  `Ctrl+K` (Commit), `Ctrl+,` (Settings), `Esc` (close dialogs).
+- Drag the divider between the control cards and **Activity** to resize panes.
+- **Activity** auto-scrolls only when you are already at the bottom, includes
+  **Copy** and **Save…** buttons, and opens scrollable, copyable error dialogs.
  
 ## Settings
  
 **Settings…** holds the Android SDK folder (empty means automatic), your
-projects folder (**Open project** then lists what is in it) and the agent kit
-template. From a terminal: `android-dev config`.
+projects folder (**Open…** then lists what is in it), the agent kit template,
+**Appearance** (Light or Dark theme), and **Reopen last project on startup**.
+From a terminal: `android-dev config`.
  
 ## Agent kit
  
@@ -96,7 +107,8 @@ profile. It is optional. Organisation usage may only be visible to owners.
   Android Studio or other projects.
 - The ADB server is stopped after installing (this also affects other tools
   using ADB).
-- The panel under Activity shows RAM and CPU for the app and related processes.
+- The collapsible bar under **Activity** shows RAM and CPU for the app and
+  related processes (click to expand or collapse the per-process breakdown).
  
 ## Add to the application menu
  
