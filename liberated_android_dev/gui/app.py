@@ -16,6 +16,9 @@ from .dialogs import (
     NewProjectDialog,
     open_agent_kit_dialog,
     open_commit_dialog,
+    open_device_picker,
+    open_history_dialog,
+    open_logcat_dialog,
     open_project_picker,
     open_publish_review,
     open_settings_dialog,
@@ -38,7 +41,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self.root.title("Liberated Android Dev")
-        fit_to_screen(self.root, 1200, 800, 960, 520)
+        fit_to_screen(self.root, 1240, 820, 940, 560)
 
         self.project = None
         self.busy = False
@@ -68,6 +71,7 @@ class App:
         self._bind_shortcuts()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<FocusIn>", self._on_focus)
+        self.root.after_idle(self._set_initial_sash)
         self._poll()
         self.write("Welcome to Liberated Android Dev.")
         self.write("Step 1: create a new app or open an existing project.")
@@ -105,8 +109,34 @@ class App:
     def _tip(self, widget, text: str):
         Tooltip(widget, text, lambda: self.theme)
 
+    def _set_initial_sash(self):
+        if not self.panes.winfo_exists():
+            return
+        self.root.update_idletasks()
+        total = self.panes.winfo_width()
+        if total < 200:
+            return
+        saved = core.preference("sash_x")
+        if isinstance(saved, int) and 480 <= saved <= total - 400:
+            pos = saved
+        else:
+            pos = max(510, min(int(total * 0.48), total - 400))
+        try:
+            self.panes.sash_place(0, pos, 0)
+        except tk.TclError:
+            pass
+
+    def _save_sash(self):
+        try:
+            pos = int(self.panes.sash_coord(0)[0])
+            if pos >= 480:
+                core.set_preference("sash_x", pos)
+        except (tk.TclError, IndexError, ValueError):
+            pass
+
     def apply_current_theme(self, name: str | None = None):
         self.theme = apply_theme(self.root, get_theme(name))
+        self.panes.configure(background=self.theme.page)
         for edge in self._card_edges:
             if edge.winfo_exists():
                 edge.configure(background=self.theme.line)
@@ -132,14 +162,17 @@ class App:
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill="both", expand=True)
 
-        panes = ttk.PanedWindow(outer, orient="horizontal")
+        panes = tk.PanedWindow(
+            outer, orient="horizontal", sashwidth=7, sashrelief="flat",
+            showhandle=False, bd=0, background=self.theme.page,
+        )
         panes.pack(fill="both", expand=True)
         self.panes = panes
 
         left_pane = ttk.Frame(panes)
         right_pane = ttk.Frame(panes)
-        panes.add(left_pane, weight=1)
-        panes.add(right_pane, weight=1)
+        panes.add(left_pane, minsize=480, stretch="always")
+        panes.add(right_pane, minsize=400, stretch="always")
 
         left = self._build_scrolling_column(left_pane)
         self._build_project_card(left)
@@ -151,10 +184,10 @@ class App:
     def _build_scrolling_column(self, parent):
         """A column that shows a scrollbar only when the window is short."""
         holder = ttk.Frame(parent)
-        holder.pack(fill="both", expand=True, padx=(0, 6))
+        holder.pack(fill="both", expand=True, padx=(0, 4))
         holder.columnconfigure(0, weight=1)
         holder.rowconfigure(0, weight=1)
-        view = ttk.Frame(holder, width=1, height=1)
+        view = ttk.Frame(holder, width=480, height=1)
         view.grid(row=0, column=0, sticky="nsew")
         frame = ttk.Frame(view)
         frame.columnconfigure(0, weight=1)
@@ -198,18 +231,24 @@ class App:
 
     def _card(self, parent, title):
         edge = tk.Frame(parent, background=self.theme.line, padx=1, pady=1)
-        edge.grid(sticky="ew", pady=(0, 5))
+        edge.grid(sticky="ew", pady=(0, 8))
         edge.columnconfigure(0, weight=1)
         self._card_edges.append(edge)
-        card = ttk.Frame(edge, style="Card.TFrame", padding=(12, 5))
+        card = ttk.Frame(edge, style="Card.TFrame", padding=(14, 9))
         card.grid(sticky="ew")
         card.columnconfigure(0, weight=1)
-        ttk.Label(card, text=title, style="Title.Card.TLabel").grid(sticky="w")
+        header = ttk.Frame(card, style="Card.TFrame")
+        header.grid(sticky="ew", pady=(0, 2))
+        header.columnconfigure(0, weight=1)
+        ttk.Label(header, text=title, style="Title.Card.TLabel").grid(
+            row=0, column=0, sticky="w"
+        )
+        card._header = header
         return card
 
     def _row(self, parent):
         row = ttk.Frame(parent, style="Card.TFrame")
-        row.grid(sticky="ew", pady=(5, 0))
+        row.grid(sticky="ew", pady=(6, 0))
         return row
 
     def _button(self, parent, text, command, when=None, **options):
@@ -218,12 +257,12 @@ class App:
         self.rules[button] = when
         return button
 
-    def _buttons(self, parent, items):
+    def _buttons(self, parent, items, style="TButton"):
         row = self._row(parent)
         made = []
         for index, (text, command, when) in enumerate(items):
             row.columnconfigure(index, weight=1, uniform="buttons")
-            button = self._button(row, text, command, when)
+            button = self._button(row, text, command, when, style=style)
             button.grid(row=0, column=index, sticky="ew",
                         padx=(0 if index == 0 else 6, 0))
             made.append(button)
@@ -232,7 +271,7 @@ class App:
     def _wrapping_label(self, parent, style="Muted.Card.TLabel", **options):
         label = ttk.Label(parent, justify="left", style=style, **options)
         label.bind("<Configure>",
-                   lambda e: label.configure(wraplength=max(e.width - 4, 100)))
+                   lambda e: label.configure(wraplength=max(e.width - 4, 120)))
         return label
 
     # Conditions under which actions are available
@@ -255,11 +294,14 @@ class App:
         self.info.grid(sticky="ew")
         row = self._row(card)
         row.columnconfigure((0, 1, 2, 3), weight=1, uniform="buttons")
-        self.new_button = self._button(row, "New app…",
-                                       self.open_create_dialog)
+        self.new_button = self._button(
+            row, "New app…", self.open_create_dialog, style="Compact.TButton"
+        )
         self.new_button.grid(row=0, column=0, sticky="ew")
         self._tip(self.new_button, "Create a new Android project (Ctrl+N)")
-        open_btn = self._button(row, "Open…", self.open_project)
+        open_btn = self._button(
+            row, "Open…", self.open_project, style="Compact.TButton"
+        )
         open_btn.grid(row=0, column=1, sticky="ew", padx=(6, 0))
         self._tip(open_btn, "Open an existing Android project (Ctrl+O)")
 
@@ -273,8 +315,10 @@ class App:
         self._recent_items = []
         self._tip(self.recent_button, "Quickly reopen a recent project")
 
-        code_btn = self._button(row, "Show code", self.show_code,
-                                self._has_project)
+        code_btn = self._button(
+            row, "Show code", self.show_code, self._has_project,
+            style="Compact.TButton",
+        )
         code_btn.grid(row=0, column=3, sticky="ew", padx=(6, 0))
 
     def _build_build_card(self, parent):
@@ -290,9 +334,8 @@ class App:
         self.cloud_button.grid(sticky="ew")
         self._tip(self.cloud_button,
                   "Build a debug APK on GitHub Actions (Ctrl+B)")
-        self.usage_label = ttk.Label(row, style="Muted.Card.TLabel",
-                                     cursor="hand2")
-        self.usage_label.grid(sticky="w", pady=(2, 0))
+        self.usage_label = self._wrapping_label(row, cursor="hand2")
+        self.usage_label.grid(sticky="ew", pady=(3, 0))
         self.usage_label.bind("<Button-1>", lambda _e: self.usage())
         self._tip(self.usage_label,
                   "Click to view or adjust your monthly GitHub Actions allowance")
@@ -301,9 +344,14 @@ class App:
             ("Install on phone", self.install,
              lambda: bool(self.state.get("apk"))),
             ("Show APK", self.show_apk, lambda: bool(self.state.get("apk"))),
-        ])
+        ], style="Compact.TButton")
+        self._buttons(card, [
+            ("Run tests", self.run_tests, self._has_project),
+            ("Run lint", self.run_lint, self._has_project),
+            ("App logs…", self.open_logcat, self._has_project),
+        ], style="Compact.TButton")
         self.apk_label = self._wrapping_label(card, text="")
-        self.apk_label.grid(sticky="ew", pady=(3, 0))
+        self.apk_label.grid(sticky="ew", pady=(4, 0))
         self.apk_label.grid_remove()
 
         row = self._row(card)
@@ -324,13 +372,20 @@ class App:
                                       style="Muted.Card.TLabel")
         self.gradle_label.pack(side="left")
         stop_btn = self._button(row, "Stop now", self.stop_daemons,
-                                lambda: self.daemons)
+                                lambda: self.daemons, style="Small.TButton")
         stop_btn.pack(side="right")
         self._tip(stop_btn,
                   "Stop all Gradle and Kotlin daemons running under your user")
 
     def _build_save_card(self, parent):
         card = self._card(parent, "Save your work (version control)")
+        history_btn = self._button(
+            card._header, "History…", self.open_history,
+            lambda: bool(self.state.get("commits")), style="Small.TButton",
+        )
+        history_btn.grid(row=0, column=1, sticky="e")
+        self._tip(history_btn, "Browse recent commits and inspect their diffs")
+
         self.changes_label = self._wrapping_label(card, text="—")
         self.changes_label.grid(sticky="ew")
         self.commit_buttons = self._buttons(card, [
@@ -340,32 +395,36 @@ class App:
             ("Pull", self.pull,
              lambda: self._has_remote() and self.state.get("commits")),
             ("Changes", self.status, self._has_git),
-        ])
-        self._tip(self.commit_buttons[0], "Commit project changes (Ctrl+K)")
+        ], style="Compact.TButton")
+        self._tip(self.commit_buttons[0],
+                  "Review file diffs and commit changes (Ctrl+K)")
         row = self.branch_row = self._row(card)
         row.columnconfigure(1, weight=1)
         ttk.Label(row, text="Branch", style="Card.TLabel").grid(row=0, column=0)
         self.branch_var = tk.StringVar()
         self.branch_box = ttk.Combobox(row, textvariable=self.branch_var,
-                                       state="readonly", width=8)
+                                       state="readonly", width=10)
         self.branch_box.grid(row=0, column=1, sticky="ew", padx=6)
         self.branch_box.bind("<<ComboboxSelected>>", self.switch_branch)
         self.controls.append(self.branch_box)
         self.rules[self.branch_box] = lambda: self.state.get("commits")
-        self._button(row, "New…", self.new_branch,
-                     lambda: self.state.get("commits")).grid(row=0, column=2)
         self._button(
-            row, "Merge into main…", self.merge,
-            lambda: self.state.get("branch") not in (None, "", "main")
+            row, "New…", self.new_branch,
+            lambda: self.state.get("commits"), style="Compact.TButton",
+        ).grid(row=0, column=2)
+        self._button(
+            row, "Merge…", self.merge,
+            lambda: self.state.get("branch") not in (None, "", "main"),
+            style="Compact.TButton",
         ).grid(row=0, column=3, padx=(6, 0))
         self.git_button = self._button(
             card, "Start version control (Git)", self.initialize,
             self._has_project)
-        self.git_button.grid(sticky="ew", pady=(5, 0))
+        self.git_button.grid(sticky="ew", pady=(6, 0))
         self.old_button = self._button(
             card, "Stop automatic builds on push (remove old workflow)…",
             self.remove_old_workflow)
-        self.old_button.grid(sticky="ew", pady=(5, 0))
+        self.old_button.grid(sticky="ew", pady=(6, 0))
 
     def _build_github_card(self, parent):
         card = self._card(parent, "GitHub")
@@ -379,7 +438,7 @@ class App:
             lambda _e: self.repo_url and open_url(self.repo_url))
 
         self.form = ttk.Frame(card, style="Card.TFrame")
-        self.form.grid(sticky="ew", pady=(5, 0))
+        self.form.grid(sticky="ew", pady=(6, 0))
         self.form.columnconfigure(1, weight=1)
         self.owner_var = tk.StringVar()
         self.repo_var = tk.StringVar()
@@ -400,8 +459,8 @@ class App:
         )
         for index, (label, widget) in enumerate(fields):
             ttk.Label(self.form, text=label, style="Card.TLabel").grid(
-                row=index, column=0, sticky="w", padx=(0, 10), pady=1)
-            widget.grid(row=index, column=1, sticky="ew", pady=1)
+                row=index, column=0, sticky="w", padx=(0, 10), pady=2)
+            widget.grid(row=index, column=1, sticky="ew", pady=2)
             if widget is not last:
                 self.controls.append(widget)
                 self.rules[widget] = None
@@ -411,18 +470,23 @@ class App:
         self.publish_button.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
         row = self._row(card)
-        self.signin_button = self._button(row, "Sign in to GitHub",
-                                          self.sign_in)
+        self.signin_button = self._button(
+            row, "Sign in to GitHub", self.sign_in, style="Compact.TButton"
+        )
         self.signin_button.pack(side="left")
-        self.recheck_button = self._button(row, "Check again",
-                                           self.check_github)
+        self.recheck_button = self._button(
+            row, "Check again", self.check_github, style="Compact.TButton"
+        )
         self.recheck_button.pack(side="left", padx=6)
-        self.change_button = self._button(row, "Change repository…",
-                                          self.toggle_publish)
+        self.change_button = self._button(
+            row, "Change repo…", self.toggle_publish, style="Compact.TButton"
+        )
         self.change_button.pack(side="right")
-        kit_btn = self._button(row, "Agent kit…", self.agent_kit,
-                               lambda: self.state.get("commits"))
-        kit_btn.pack(side="left")
+        kit_btn = self._button(
+            row, "Agent kit…", self.agent_kit,
+            lambda: self.state.get("commits"), style="Compact.TButton",
+        )
+        kit_btn.pack(side="left", padx=(6, 0))
         self._tip(kit_btn,
                   "Add files from your configured agent kit template repository")
 
@@ -477,35 +541,46 @@ class App:
             primary = self.publish_button
         else:
             primary = self.cloud_button
-        for button in (self.new_button, self.signin_button,
-                       self.publish_button, self.cloud_button):
+        for button, default_style in (
+            (self.new_button, "Compact.TButton"),
+            (self.signin_button, "Compact.TButton"),
+            (self.publish_button, "TButton"),
+            (self.cloud_button, "TButton"),
+        ):
             button.configure(
-                style="Accent.TButton" if button is primary else "TButton")
+                style="Accent.TButton" if button is primary else default_style
+            )
 
     def _build_activity(self, parent):
         edge = tk.Frame(parent, background=self.theme.line, padx=1, pady=1)
-        edge.pack(fill="both", expand=True, padx=(6, 0), pady=(0, 5))
+        edge.pack(fill="both", expand=True, padx=(4, 0), pady=(0, 8))
         self._card_edges.append(edge)
-        box = ttk.Frame(edge, style="Card.TFrame", padding=(12, 7))
+        box = ttk.Frame(edge, style="Card.TFrame", padding=(14, 9))
         box.pack(fill="both", expand=True)
         box.columnconfigure(0, weight=1)
         box.rowconfigure(1, weight=1)
 
-        ttk.Label(box, text="Activity", style="Title.Card.TLabel").grid(
-            row=0, column=0, sticky="w")
-        tools = ttk.Frame(box, style="Card.TFrame")
-        tools.grid(row=0, column=1, columnspan=2, sticky="e")
-        ttk.Button(tools, text="Clear", command=self.clear_log).pack(
-            side="right")
-        ttk.Button(tools, text="Save…", command=self.save_log).pack(
-            side="right", padx=(0, 6))
-        ttk.Button(tools, text="Copy", command=self.copy_log).pack(
-            side="right", padx=(0, 6))
+        header = ttk.Frame(box, style="Card.TFrame")
+        header.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 4))
+        header.columnconfigure(0, weight=1, minsize=70)
+        ttk.Label(header, text="Activity", style="Title.Card.TLabel").grid(
+            row=0, column=0, sticky="w"
+        )
+        tools = ttk.Frame(header, style="Card.TFrame")
+        tools.grid(row=0, column=1, sticky="e")
+        ttk.Button(tools, text="Clear", style="Small.TButton",
+                   command=self.clear_log).pack(side="right")
+        ttk.Button(tools, text="Save…", style="Small.TButton",
+                   command=self.save_log).pack(side="right", padx=(0, 4))
+        ttk.Button(tools, text="Copy", style="Small.TButton",
+                   command=self.copy_log).pack(side="right", padx=(0, 4))
         settings_btn = ttk.Button(tools, text="Settings…",
+                                  style="Small.TButton",
                                   command=self.open_settings)
-        settings_btn.pack(side="right", padx=(0, 6))
+        settings_btn.pack(side="right", padx=(0, 4))
         self._tip(settings_btn, "Open settings (Ctrl+,)")
-        self.menu_button = ttk.Button(tools, command=self.add_to_menu)
+        self.menu_button = ttk.Button(tools, style="Small.TButton",
+                                      command=self.add_to_menu)
         self.menu_state()
 
         self.log = tk.Text(box, width=20, height=1, wrap="word",
@@ -768,6 +843,7 @@ class App:
         return True
 
     def close(self):
+        self._save_sash()
         if not self.busy:
             self.root.destroy()
         elif messagebox.askyesno(
@@ -1500,17 +1576,117 @@ class App:
                        lambda progress: core.missing_local_components(project),
                        on_success=offer, refresh=False)
 
-    def install(self, reinstall=False):
+    def open_history(self):
+        if self.busy or not self.require_project():
+            return
+        project = self.project
+        self._run_task(
+            "Load commit history",
+            lambda progress: core.git_log(project, limit=30),
+            on_success=lambda commits: open_history_dialog(
+                self, project, commits
+            ),
+            refresh=False,
+        )
+
+    def _run_local_gradle_check(self, label: str, fn):
         if self.busy or not self.require_project():
             return
         project = self.project
 
-        def confirm(adb):
+        def execute():
+            keep = self.keep_minutes()
+            self.gradle_deadline = None
+
+            def countdown():
+                if keep:
+                    self.gradle_deadline = (
+                        time.monotonic() + keep * 60, project)
+
+            def succeeded(_):
+                countdown()
+
+            def failed(error):
+                countdown()
+                self.show_error(f"{label} failed", error)
+
+            self._run_task(
+                label,
+                lambda progress: fn(project, progress, keep),
+                on_success=succeeded, on_error=failed, cancellable=True,
+                refresh=False,
+            )
+
+        def offer(missing):
+            if not missing or not self.install_fix(
+                    [{"type": "sdk", "package": p} for p in missing], execute):
+                execute()
+
+        self._run_task(
+            "Check local build tools",
+            lambda progress: core.missing_local_components(project),
+            on_success=offer, refresh=False,
+        )
+
+    def run_tests(self):
+        self._run_local_gradle_check("Unit tests", core.run_tests)
+
+    def run_lint(self):
+        self._run_local_gradle_check("Android Lint", core.run_lint)
+
+    def _with_adb_device(self, project: Path, title: str, callback,
+                         retry_cb=None):
+        """Ensure ADB exists, list devices, and pick a device if >1 ready."""
+        def inspect(_progress):
+            adb = core.find_adb(project)
+            if not adb:
+                return None, []
+            return adb, core.list_adb_devices(project, keep_server=False)
+
+        def ready(result):
+            adb, devices = result
             if not adb:
                 self.install_fix(
                     [{"type": "sdk", "package": "platform-tools"}],
-                    self.install)
+                    retry_cb or (lambda: self._with_adb_device(
+                        project, title, callback)),
+                )
                 return
+            online = [d for d in devices if d["state"] == "device"]
+            if len(online) > 1:
+                open_device_picker(self, online, title, callback)
+            elif len(online) == 1:
+                callback(online[0]["serial"])
+            else:
+                callback(None)
+
+        self._run_task("Look for Android devices", inspect,
+                       on_success=ready, refresh=False)
+
+    def open_logcat(self):
+        if self.busy or not self.require_project():
+            return
+        project = self.project
+
+        def capture(serial):
+            self._run_task(
+                "Capture app logs",
+                lambda progress: core.read_app_logs(project, serial=serial),
+                on_success=lambda text: open_logcat_dialog(
+                    self, project, serial, text
+                ),
+                refresh=False,
+            )
+
+        self._with_adb_device(project, "Choose device for logs", capture,
+                              retry_cb=self.open_logcat)
+
+    def install(self, reinstall=False, serial=None):
+        if self.busy or not self.require_project():
+            return
+        project = self.project
+
+        def do_install(chosen_serial):
             if reinstall or messagebox.askyesno(
                     "Install on phone",
                     "Connect your phone by USB with USB debugging enabled.\n\n"
@@ -1518,28 +1694,32 @@ class App:
                 self._run_task(
                     "Install and launch",
                     lambda progress: core.install_apk(
-                        project, reinstall=reinstall),
+                        project, reinstall=reinstall, serial=chosen_serial),
                     on_success=lambda p: self.write(f"Launched {p}"),
-                    on_error=retry)
+                    on_error=lambda err: retry(err, chosen_serial))
 
-        def retry(error):
+        def retry(error, chosen_serial):
             if "different key" in error:
                 if messagebox.askyesno(
                         "Replace the installed app?",
                         error + "\n\nUninstall it and install this one? The "
                         "app's data on the phone will be lost.",
                         parent=self.root):
-                    self.install(reinstall=True)
+                    self.install(reinstall=True, serial=chosen_serial)
             elif messagebox.askretrycancel("Install on phone", error[-1200:],
                                            parent=self.root):
-                self.install()
+                self.install(serial=chosen_serial)
             else:
                 self._background(lambda: core.stop_adb(project),
                                  lambda result: None)
 
-        self._run_task("Look for ADB",
-                       lambda progress: core.find_adb(project),
-                       on_success=confirm, refresh=False)
+        if serial is not None:
+            do_install(serial)
+        else:
+            self._with_adb_device(
+                project, "Choose device to install on", do_install,
+                retry_cb=lambda: self.install(reinstall=reinstall),
+            )
 
 
 def main():

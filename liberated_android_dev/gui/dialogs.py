@@ -427,24 +427,87 @@ def open_agent_kit_dialog(app, project: Path, template: str, public: bool):
 
 def open_commit_dialog(app, project: Path, files: list[str]):
     theme = app.theme
-    window, frame = make_modal(app.root, "Commit changes", 640, 480, theme)
+    window, frame = make_modal(app.root, "Commit changes", 820, 560, theme)
     frame.rowconfigure(1, weight=1)
     ttk.Label(frame, text=f"{len(files)} file(s) will be committed on "
-              f"{app.state.get('branch')}").grid(sticky="w")
+              f"{app.state.get('branch')} — click a file to preview diff").grid(
+                  sticky="w")
 
-    list_box = ttk.Frame(frame)
-    list_box.grid(sticky="nsew", pady=8)
-    list_box.columnconfigure(0, weight=1)
-    list_box.rowconfigure(0, weight=1)
+    panes = tk.PanedWindow(
+        frame, orient="horizontal", sashwidth=6, sashrelief="flat",
+        bd=0, background=theme.page,
+    )
+    panes.grid(sticky="nsew", pady=8)
 
-    listing = tk.Text(list_box, height=1, wrap="none", background=theme.card,
-                      foreground=theme.ink, selectbackground=theme.select_bg)
+    left = ttk.Frame(panes)
+    left.columnconfigure(0, weight=1)
+    left.rowconfigure(0, weight=1)
+    listing = tk.Listbox(
+        left, background=theme.card, foreground=theme.ink,
+        selectbackground=theme.blue, selectforeground="white",
+        activestyle="none", exportselection=False, height=1,
+    )
     listing.grid(row=0, column=0, sticky="nsew")
-    scroll = ttk.Scrollbar(list_box, orient="vertical", command=listing.yview)
-    scroll.grid(row=0, column=1, sticky="ns")
-    listing.configure(yscrollcommand=scroll.set)
-    listing.insert("1.0", "\n".join(files))
-    listing.configure(state="disabled")
+    lscroll = ttk.Scrollbar(left, orient="vertical", command=listing.yview)
+    lscroll.grid(row=0, column=1, sticky="ns")
+    listing.configure(yscrollcommand=lscroll.set)
+    for item in files:
+        listing.insert("end", item)
+
+    right = ttk.Frame(panes)
+    right.columnconfigure(0, weight=1)
+    right.rowconfigure(0, weight=1)
+    diff_box = tk.Text(
+        right, wrap="none", height=1, width=20, state="disabled",
+        font=("TkFixedFont", 9), background=theme.card,
+        foreground=theme.ink, selectbackground=theme.select_bg,
+        padx=8, pady=6,
+    )
+    diff_box.grid(row=0, column=0, sticky="nsew")
+    dscroll_y = ttk.Scrollbar(right, orient="vertical", command=diff_box.yview)
+    dscroll_y.grid(row=0, column=1, sticky="ns")
+    dscroll_x = ttk.Scrollbar(right, orient="horizontal", command=diff_box.xview)
+    dscroll_x.grid(row=1, column=0, sticky="ew")
+    diff_box.configure(yscrollcommand=dscroll_y.set, xscrollcommand=dscroll_x.set)
+    diff_box.tag_configure("add", foreground=theme.green)
+    diff_box.tag_configure("del", foreground=theme.red)
+    diff_box.tag_configure("hdr", foreground=theme.blue)
+
+    panes.add(left, minsize=220, stretch="always")
+    panes.add(right, minsize=300, stretch="always")
+
+    def render_diff(text: str):
+        if not window.winfo_exists():
+            return
+        diff_box.configure(state="normal")
+        diff_box.delete("1.0", "end")
+        for line in text.splitlines():
+            tag = ""
+            if line.startswith("+") and not line.startswith("+++"):
+                tag = "add"
+            elif line.startswith("-") and not line.startswith("---"):
+                tag = "del"
+            elif line.startswith(("@@", "diff ", "+++", "---")):
+                tag = "hdr"
+            diff_box.insert("end", line + "\n", tag)
+        diff_box.configure(state="disabled")
+
+    def on_select(_event=None):
+        sel = listing.curselection()
+        if not sel:
+            return
+        rel = files[sel[0]]
+        render_diff(f"Loading diff for {rel}…")
+        app._background(
+            lambda p=rel: core.git_diff(project, p),
+            render_diff,
+            lambda e: render_diff(f"Could not load diff: {e}"),
+        )
+
+    listing.bind("<<ListboxSelect>>", on_select)
+    if files:
+        listing.selection_set(0)
+        on_select()
 
     ttk.Label(frame, text="What did you change?").grid(sticky="w")
     msg_row = ttk.Frame(frame)
@@ -490,8 +553,236 @@ def open_commit_dialog(app, project: Path, files: list[str]):
     entry.bind("<Return>", confirm)
     _bind_modal_keys(window, window.destroy)
     window.wait_visibility()
+    panes.sash_place(0, 260, 0)
     window.grab_set()
     entry.focus_set()
+
+
+def open_history_dialog(app, project: Path, commits: list[dict]):
+    theme = app.theme
+    window, frame = make_modal(app.root, "Commit history", 840, 560, theme)
+    frame.rowconfigure(1, weight=1)
+    ttk.Label(
+        frame, text=f"Recent commits in {project.name} — select a commit to inspect"
+    ).grid(sticky="w")
+
+    panes = tk.PanedWindow(
+        frame, orient="vertical", sashwidth=6, sashrelief="flat",
+        bd=0, background=theme.page,
+    )
+    panes.grid(sticky="nsew", pady=8)
+
+    top = ttk.Frame(panes)
+    top.columnconfigure(0, weight=1)
+    top.rowconfigure(0, weight=1)
+    listing = tk.Listbox(
+        top, background=theme.card, foreground=theme.ink,
+        selectbackground=theme.blue, selectforeground="white",
+        activestyle="none", exportselection=False,
+        font=("TkFixedFont", 9), height=1,
+    )
+    listing.grid(row=0, column=0, sticky="nsew")
+    tscroll = ttk.Scrollbar(top, orient="vertical", command=listing.yview)
+    tscroll.grid(row=0, column=1, sticky="ns")
+    listing.configure(yscrollcommand=tscroll.set)
+    for c in commits:
+        listing.insert("end", f"{c['hash']}  {c['date']}  {c['subject']}  ({c['author']})")
+
+    bottom = ttk.Frame(panes)
+    bottom.columnconfigure(0, weight=1)
+    bottom.rowconfigure(0, weight=1)
+    detail = tk.Text(
+        bottom, wrap="none", height=1, width=20, state="disabled",
+        font=("TkFixedFont", 9), background=theme.card,
+        foreground=theme.ink, selectbackground=theme.select_bg,
+        padx=8, pady=6,
+    )
+    detail.grid(row=0, column=0, sticky="nsew")
+    bscroll_y = ttk.Scrollbar(bottom, orient="vertical", command=detail.yview)
+    bscroll_y.grid(row=0, column=1, sticky="ns")
+    bscroll_x = ttk.Scrollbar(bottom, orient="horizontal", command=detail.xview)
+    bscroll_x.grid(row=1, column=0, sticky="ew")
+    detail.configure(yscrollcommand=bscroll_y.set, xscrollcommand=bscroll_x.set)
+    detail.tag_configure("add", foreground=theme.green)
+    detail.tag_configure("del", foreground=theme.red)
+    detail.tag_configure("hdr", foreground=theme.blue)
+
+    panes.add(top, minsize=140, stretch="always")
+    panes.add(bottom, minsize=180, stretch="always")
+
+    def render_commit(text: str):
+        if not window.winfo_exists():
+            return
+        detail.configure(state="normal")
+        detail.delete("1.0", "end")
+        for line in text.splitlines():
+            tag = ""
+            if line.startswith("+") and not line.startswith("+++"):
+                tag = "add"
+            elif line.startswith("-") and not line.startswith("---"):
+                tag = "del"
+            elif line.startswith(("commit ", "@@", "diff ", "+++", "---")):
+                tag = "hdr"
+            detail.insert("end", line + "\n", tag)
+        detail.configure(state="disabled")
+
+    def on_select(_event=None):
+        sel = listing.curselection()
+        if not sel:
+            return
+        sha = commits[sel[0]]["hash"]
+        render_commit(f"Loading commit {sha}…")
+        app._background(
+            lambda rev=sha: core.git_show_commit(project, rev),
+            render_commit,
+            lambda e: render_commit(f"Could not load commit: {e}"),
+        )
+
+    listing.bind("<<ListboxSelect>>", on_select)
+    if commits:
+        listing.selection_set(0)
+        on_select()
+    else:
+        render_commit("No commits yet.")
+
+    buttons = ttk.Frame(frame)
+    buttons.grid(sticky="e")
+    ttk.Button(buttons, text="Close", style="Accent.TButton",
+               command=window.destroy).pack()
+    _bind_modal_keys(window, window.destroy)
+    window.wait_visibility()
+    panes.sash_place(0, 0, 190)
+    window.grab_set()
+
+
+def open_device_picker(app, devices: list[dict], title: str, on_pick):
+    theme = app.theme
+    window, frame = make_modal(app.root, title, 480, 280, theme)
+    frame.rowconfigure(1, weight=1)
+    ttk.Label(frame, text="Multiple Android devices are connected. Choose one:").grid(
+        sticky="w"
+    )
+    listing = tk.Listbox(
+        frame, background=theme.card, foreground=theme.ink,
+        selectbackground=theme.blue, selectforeground="white",
+        activestyle="none", height=1,
+    )
+    listing.grid(sticky="nsew", pady=8)
+    for dev in devices:
+        label = f"{dev['model']} ({dev['serial']})" if dev["model"] else dev["serial"]
+        listing.insert("end", label)
+    listing.selection_set(0)
+    listing.focus_set()
+
+    def choose(_event=None):
+        sel = listing.curselection()
+        if sel:
+            serial = devices[sel[0]]["serial"]
+            window.destroy()
+            on_pick(serial)
+
+    listing.bind("<Double-Button-1>", choose)
+    listing.bind("<Return>", choose)
+
+    buttons = ttk.Frame(frame)
+    buttons.grid(sticky="e")
+    ttk.Button(buttons, text="Cancel", command=window.destroy).pack(
+        side="left", padx=8)
+    ttk.Button(buttons, text="Select", style="Accent.TButton",
+               command=choose).pack(side="left")
+    _bind_modal_keys(window, window.destroy)
+    window.wait_visibility()
+    window.grab_set()
+
+
+def open_logcat_dialog(app, project: Path, serial: str | None, initial_text: str):
+    theme = app.theme
+    window, frame = make_modal(app.root, "App logs (Logcat)", 820, 520, theme)
+    frame.rowconfigure(1, weight=1)
+
+    header = ttk.Frame(frame)
+    header.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+    status_lbl = ttk.Label(
+        header, text="Snapshot from device (ADB stops immediately after capture).",
+        foreground=theme.grey,
+    )
+    status_lbl.pack(side="left")
+
+    text_row = ttk.Frame(frame)
+    text_row.grid(row=1, column=0, sticky="nsew")
+    text_row.columnconfigure(0, weight=1)
+    text_row.rowconfigure(0, weight=1)
+
+    box = tk.Text(
+        text_row, wrap="none", height=1, width=20, state="disabled",
+        font=("TkFixedFont", 9), background=theme.card,
+        foreground=theme.ink, selectbackground=theme.select_bg,
+        padx=8, pady=6,
+    )
+    box.grid(row=0, column=0, sticky="nsew")
+    sy = ttk.Scrollbar(text_row, orient="vertical", command=box.yview)
+    sy.grid(row=0, column=1, sticky="ns")
+    sx = ttk.Scrollbar(text_row, orient="horizontal", command=box.xview)
+    sx.grid(row=1, column=0, sticky="ew")
+    box.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
+    box.tag_configure("err", foreground=theme.red)
+    box.tag_configure("warn", foreground=theme.warn)
+
+    def render(content: str):
+        if not window.winfo_exists():
+            return
+        box.configure(state="normal")
+        box.delete("1.0", "end")
+        for line in content.splitlines():
+            tag = ""
+            if " E " in line or " F " in line or "FATAL EXCEPTION" in line:
+                tag = "err"
+            elif " W " in line:
+                tag = "warn"
+            box.insert("end", line + "\n", tag)
+        box.see("end")
+        box.configure(state="disabled")
+
+    render(initial_text)
+
+    buttons = ttk.Frame(frame)
+    buttons.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+    refresh_btn = ttk.Button(buttons, text="Refresh")
+
+    def refresh():
+        refresh_btn.configure(state="disabled")
+        status_lbl.configure(text="Capturing latest logs…")
+
+        def done(text):
+            if window.winfo_exists():
+                refresh_btn.configure(state="normal")
+                status_lbl.configure(text="Updated.")
+                render(text)
+
+        def fail(err):
+            if window.winfo_exists():
+                refresh_btn.configure(state="normal")
+                status_lbl.configure(text=f"Error: {err}")
+
+        app._background(
+            lambda: core.read_app_logs(project, serial=serial),
+            done, fail,
+        )
+
+    def copy():
+        window.clipboard_clear()
+        window.clipboard_append(box.get("1.0", "end-1c"))
+        status_lbl.configure(text="Logs copied to clipboard.")
+
+    refresh_btn.configure(command=refresh)
+    refresh_btn.pack(side="left")
+    ttk.Button(buttons, text="Copy", command=copy).pack(side="left", padx=8)
+    ttk.Button(buttons, text="Close", style="Accent.TButton",
+               command=window.destroy).pack(side="right")
+
+    _bind_modal_keys(window, window.destroy)
+    window.wait_visibility()
+    window.grab_set()
 
 
 class NewProjectDialog:

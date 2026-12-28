@@ -121,14 +121,16 @@ def apply_theme(root, theme: Theme | None = None) -> Theme:
                     foreground=theme.grey)
     style.configure("Warn.Card.TLabel", background=theme.card,
                     foreground=theme.warn)
-    style.configure("TButton", padding=(10, 4), background=theme.card,
+    style.configure("TButton", padding=(9, 4), background=theme.card,
                     foreground=theme.ink, bordercolor=theme.line,
                     lightcolor=theme.card, darkcolor=theme.card,
                     focuscolor=theme.blue)
     style.map("TButton",
               background=[("disabled", theme.card), ("active", theme.hover)],
               foreground=[("disabled", theme.disabled_fg)])
-    style.configure("TMenubutton", padding=(10, 4), background=theme.card,
+    style.configure("Compact.TButton", padding=(6, 4))
+    style.configure("Small.TButton", padding=(7, 2), font=("TkDefaultFont", 9))
+    style.configure("TMenubutton", padding=(6, 4), background=theme.card,
                     foreground=theme.ink, bordercolor=theme.line,
                     lightcolor=theme.card, darkcolor=theme.card,
                     arrowcolor=theme.ink)

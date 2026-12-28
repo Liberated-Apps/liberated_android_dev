@@ -75,6 +75,19 @@ def build_parser():
     install = add("install", "Install and open the latest APK on your phone")
     install.add_argument("--reinstall", action="store_true",
                          help="Uninstall first (erases the app's phone data)")
+    install.add_argument("--device", "-d",
+                         help="Target device serial when multiple are connected")
+    add("devices", "List connected Android devices (ADB)")
+    logcat = add("logcat", "Show recent app logs from a connected device")
+    logcat.add_argument("--device", "-d", help="Target device serial")
+    logcat.add_argument("--lines", "-n", type=int, default=200,
+                        help="Maximum number of log lines (default: 200)")
+    test = add("test", "Run local debug unit tests (:app:testDebugUnitTest)")
+    test.add_argument("--keep-gradle", type=int, metavar="MINUTES",
+                      help="Keep Gradle running for faster reruns")
+    lint = add("lint", "Run Android Lint (:app:lintDebug)")
+    lint.add_argument("--keep-gradle", type=int, metavar="MINUTES",
+                      help="Keep Gradle running for faster reruns")
     usage = add("usage", "Show GitHub Actions usage and the last build")
     usage.add_argument("--grant", action="store_true",
                        help="Grant the GitHub 'user' permission needed to read "
@@ -95,6 +108,10 @@ def build_parser():
 
     add("init", "Start version control (Git) for the project")
     add("status", "Show Git status")
+    diff = add("diff", "Show uncommitted Git diff")
+    diff.add_argument("path", nargs="?", help="Optional single file path")
+    log = add("log", "Show recent Git commits")
+    log.add_argument("-n", "--limit", type=int, default=20)
     commit = add("commit", "Commit all project changes")
     commit.add_argument("-m", "--message", required=True)
     commit.add_argument("--push", action="store_true", help="Also push")
@@ -217,7 +234,9 @@ def _install(project, args):
     try:
         while True:
             try:
-                package = core.install_apk(project, reinstall=args.reinstall)
+                package = core.install_apk(
+                    project, reinstall=args.reinstall, serial=args.device
+                )
                 _say(f"Installed and opened: {package}")
                 return 0
             except core.DeviceUnauthorized as exc:
@@ -229,6 +248,13 @@ def _install(project, args):
                                     "erases the app's data on the phone).")
     finally:
         core.stop_adb(project)
+
+
+def _keep_minutes(args) -> int:
+    keep = getattr(args, "keep_gradle", None)
+    if keep is None:
+        keep = core.preference("gradle_keep_minutes", 0)
+    return max(0, min(int(keep), 240))
 
 
 def _run(args, parser):
@@ -269,6 +295,14 @@ def _run(args, parser):
     if command == "desktop":
         _say(f"Added: {core.install_desktop_entry()}")
         return 0
+    if command == "devices":
+        found = core.list_adb_devices()
+        if not found:
+            _say("No Android devices connected.")
+        for dev in found:
+            model = f" ({dev['model']})" if dev["model"] else ""
+            _say(f"{dev['serial']}\t{dev['state']}{model}")
+        return 0
 
     project = Path(args.project).expanduser().resolve()
     details = core.detect_project(project)
@@ -283,8 +317,16 @@ def _run(args, parser):
             _open(folder)
     elif command == "build":
         return _build(project, args)
+    elif command == "test":
+        core.run_tests(project, keep_minutes=_keep_minutes(args))
+        _say("Unit tests passed.")
+    elif command == "lint":
+        core.run_lint(project, keep_minutes=_keep_minutes(args))
+        _say("Lint completed.")
     elif command == "install":
         return _install(project, args)
+    elif command == "logcat":
+        _say(core.read_app_logs(project, serial=args.device, lines=args.lines))
     elif command == "usage":
         if args.grant:
             _login(scope="user", refresh=True)
@@ -307,6 +349,14 @@ def _run(args, parser):
         _say("Git is ready.")
     elif command == "status":
         _say(core.git_status(project))
+    elif command == "diff":
+        _say(core.git_diff(project, args.path))
+    elif command == "log":
+        commits = core.git_log(project, limit=args.limit)
+        if not commits:
+            _say("No commits yet.")
+        for c in commits:
+            _say(f"{c['hash']}  {c['date']}  {c['author']}: {c['subject']}")
     elif command == "commit":
         _say(core.git_status(project))
         _say(f"Committed: {core.git_commit(project, args.message)}")

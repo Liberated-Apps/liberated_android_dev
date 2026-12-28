@@ -52,6 +52,8 @@ jobs:
           java-version: '21'
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+      - name: Setup Gradle (with dependency caching)
+        uses: gradle/actions/setup-gradle@v4
       - name: Install the project's compileSdk platform
         run: |
           python3 - <<'PY'

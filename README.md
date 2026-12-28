@@ -39,11 +39,13 @@ or `android-dev sdk "/path/to/Android SDK"`.
 1. **New app…** (shows "Hello Android"), **Open…**, or pick from **Recent**.
 2. **Show code** opens the folder with your Kotlin files.
 3. Sign in to GitHub and **Publish** once.
-4. Edit, then **Build APK in the cloud** or **Build locally**. An indicator
-   shows when the APK was built and warns if source files changed afterwards.
-5. **Install on phone** and test.
-6. When the work is worth keeping: **Commit** (with optional Conventional
-   Commit prefixes), then **Push**.
+4. Edit, then **Build APK in the cloud** or **Build locally**. You can also run
+   **Run tests** (`:app:testDebugUnitTest`) and **Run lint** (`:app:lintDebug`).
+   An indicator shows when the APK was built and warns if source files changed.
+5. **Install on phone** (prompts to pick a device if multiple are connected)
+   and check **App logs…** (on-demand Logcat snapshot) when debugging.
+6. When the work is worth keeping: **Commit** (with per-file diff preview and
+   optional Conventional Commit prefixes), inspect **History…**, then **Push**.
  
 Building and version control are separate. Branches are optional;
 **Merge into main** can delete the branch afterwards.
@@ -127,10 +129,13 @@ Run in the project folder, or add `--project PATH` before the command.
 | `detect`, `code [--print]` | check project, open code folder |
 | `login`, `publish --owner O --repo R [--visibility V]` | GitHub |
 | `build [--mode cloud\|local] [--keep-gradle MIN] [--yes]` | build |
-| `install [--reinstall]` | install on phone |
+| `test [--keep-gradle MIN]`, `lint [--keep-gradle MIN]` | run unit tests or Android Lint |
+| `devices`, `install [--reinstall] [--device SERIAL]` | list devices, install on phone |
+| `logcat [--device SERIAL] [--lines N]` | capture recent app logs |
 | `usage [--grant]` | Actions usage |
 | `stop-daemons` | stop Gradle and Kotlin daemons |
-| `init`, `status`, `commit -m MSG [--push]`, `push`, `pull` | Git |
+| `init`, `status`, `diff [PATH]`, `log [-n N]` | Git inspect |
+| `commit -m MSG [--push]`, `push`, `pull` | Git save & sync |
 | `start NAME`, `switch NAME`, `merge [--keep-branch]` | branches |
 | `config [--projects-folder DIR] [--template O/R] [--sdk DIR]` | settings |
 | `kit [--mode branch\|merge\|merge-keep]`, `publish --agent-kit` | agent kit |

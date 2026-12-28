@@ -190,6 +190,81 @@ def git_status(project: Path):
     return run(["git", "status", "--short", "--branch"], project).stdout.strip()
 
 
+def git_diff(project: Path, path: Optional[str] = None, max_chars: int = 40000) -> str:
+    """Return a unified diff for the project or a single file (including untracked)."""
+    if not (project / ".git").exists():
+        return "Not a Git repository."
+    if path:
+        target = project / path
+        tracked = run(
+            ["git", "ls-files", "--error-unmatch", "--", path],
+            project, check=False,
+        ).returncode == 0
+        if not tracked:
+            if not target.is_file():
+                return f"(Untracked path not found: {path})"
+            try:
+                raw = target.read_bytes()
+            except OSError as exc:
+                return f"(Could not read {path}: {exc})"
+            if b"\0" in raw[:4096]:
+                return f"(New binary file: {path}, {len(raw):,} bytes)"
+            text = raw.decode("utf-8", errors="replace")
+            if len(text) > max_chars:
+                text = text[:max_chars] + "\n… (truncated)"
+            return f"+++ new file: {path}\n\n{text}"
+        out = run(["git", "diff", "HEAD", "--", path], project, check=False).stdout
+        if not out:
+            out = run(["git", "diff", "--", path], project, check=False).stdout
+    else:
+        out = run(["git", "diff", "HEAD"], project, check=False).stdout
+        if not out:
+            out = run(["git", "diff"], project, check=False).stdout
+    out = out.strip()
+    if len(out) > max_chars:
+        out = out[:max_chars] + "\n… (truncated)"
+    return out or "No diff available."
+
+
+def git_log(project: Path, limit: int = 25) -> list[dict]:
+    """Return recent commits as a list of dicts."""
+    if not has_commits(project):
+        return []
+    sep = "\x1f"
+    fmt = f"%h{sep}%cs{sep}%an{sep}%s"
+    r = run(
+        ["git", "log", f"-n{int(limit)}", f"--pretty=format:{fmt}"],
+        project, check=False,
+    )
+    if r.returncode:
+        return []
+    commits = []
+    for line in r.stdout.splitlines():
+        parts = line.split(sep, 3)
+        if len(parts) == 4:
+            commits.append({
+                "hash": parts[0],
+                "date": parts[1],
+                "author": parts[2],
+                "subject": parts[3],
+            })
+    return commits
+
+
+def git_show_commit(project: Path, rev: str, max_chars: int = 40000) -> str:
+    """Return commit metadata and patch for a single revision."""
+    if not has_commits(project):
+        return "No commits yet."
+    r = run(
+        ["git", "show", "--stat", "--patch", rev],
+        project, check=False,
+    )
+    out = (r.stdout or r.stderr or "").strip()
+    if len(out) > max_chars:
+        out = out[:max_chars] + "\n… (truncated)"
+    return out or "No details available."
+
+
 def git_commit(project: Path, message: str, all_changes=True):
     if not message.strip():
         raise DevError("Commit message cannot be empty.")

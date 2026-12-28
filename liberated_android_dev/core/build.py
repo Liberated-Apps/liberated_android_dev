@@ -327,11 +327,13 @@ def apk_freshness(project: Path) -> dict:
     return {"path": apk, "mtime": apk_mtime, "stale": stale}
 
 
-def local_build(project: Path, progress=None, keep_minutes: int = 0):
-    """
-    Build here. keep_minutes=0 stops Gradle straight afterwards; otherwise
-    its daemon stays for faster rebuilds and expires when idle that long.
-    """
+def run_gradle_task(
+    project: Path,
+    task: str,
+    progress=None,
+    keep_minutes: int = 0,
+):
+    """Run a local Gradle task cleanly, respecting keep_minutes daemon policy."""
     _sync_local_properties(project, progress)
     # Kotlin compiles inside Gradle, so no separate daemon lingers.
     args = [_wrapper(project), "--console=plain",
@@ -341,21 +343,46 @@ def local_build(project: Path, progress=None, keep_minutes: int = 0):
                  f"-Dorg.gradle.daemon.idletimeout={keep_minutes * 60000}"]
     else:
         args += ["--no-daemon"]
-    args.append(":app:assembleDebug")
+    args.append(task)
     env = _build_env(project)
     try:
         if progress:
-            stream(args, project, on_line=progress, env=env)
-        else:
-            run(args, project, capture=False, env=env)
+            return stream(args, project, on_line=progress, env=env)
+        return run(args, project, capture=False, env=env).stdout or ""
     finally:
         if keep_minutes <= 0:
             stop_gradle(project, progress)
 
+
+def local_build(project: Path, progress=None, keep_minutes: int = 0):
+    """
+    Build here. keep_minutes=0 stops Gradle straight afterwards; otherwise
+    its daemon stays for faster rebuilds and expires when idle that long.
+    """
+    run_gradle_task(
+        project, ":app:assembleDebug", progress=progress,
+        keep_minutes=keep_minutes,
+    )
     apk = find_apk(project)
     if not apk:
         raise DevError("Gradle completed but the expected APK was not found.")
     return apk
+
+
+def run_tests(project: Path, progress=None, keep_minutes: int = 0) -> str:
+    """Run local debug unit tests (:app:testDebugUnitTest)."""
+    return run_gradle_task(
+        project, ":app:testDebugUnitTest", progress=progress,
+        keep_minutes=keep_minutes,
+    )
+
+
+def run_lint(project: Path, progress=None, keep_minutes: int = 0) -> str:
+    """Run Android Lint (:app:lintDebug)."""
+    return run_gradle_task(
+        project, ":app:lintDebug", progress=progress,
+        keep_minutes=keep_minutes,
+    )
 
 
 def _snapshot_commit(project: Path) -> str:
@@ -595,32 +622,61 @@ def stop_adb(project: Optional[Path] = None):
         run([adb, "kill-server"], check=False, timeout=60)
 
 
-def install_apk(project: Path, apk: Optional[Path] = None, reinstall=False):
-    """Install and launch, then stop the ADB server."""
-    keep_server = False
+def list_adb_devices(project: Optional[Path] = None, keep_server: bool = False) -> list[dict]:
+    """Return connected ADB devices as [{'serial', 'state', 'model'}]."""
+    adb = find_adb(project)
+    if not adb:
+        raise DevError("ADB was not found. Install Android platform-tools.")
     try:
-        return _install_apk(project, apk, reinstall)
-    except DeviceUnauthorized:
-        # The phone's approval prompt disappears if the server stops.
-        keep_server = True
-        raise
+        run([adb, "start-server"], project, timeout=60)
+        lines = run([adb, "devices", "-l"], project, timeout=60).stdout.splitlines()[1:]
+        found = []
+        for line in lines:
+            parts = line.split()
+            if len(parts) < 2:
+                continue
+            serial, state = parts[0], parts[1]
+            model = ""
+            for token in parts[2:]:
+                if token.startswith("model:"):
+                    model = token.split(":", 1)[1].replace("_", " ")
+                    break
+            found.append({"serial": serial, "state": state, "model": model})
+        return found
     finally:
         if not keep_server:
             stop_adb(project)
 
 
-def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
-    adb = find_adb(project)
-    if not adb:
-        raise DevError("ADB was not found. Install Android platform-tools.")
+def apk_package_name(project: Path, apk: Optional[Path] = None) -> str:
+    """Extract the Android package name from an APK via aapt2/aapt."""
     apk = apk or find_apk(project)
     if not apk or not apk.exists():
-        raise DevError("APK not found. Build the app first.")
+        return ""
+    sdk = android_sdk(project)
+    if not sdk:
+        return ""
+    for tool_name in ("aapt2", "aapt"):
+        tools = sorted((sdk / "build-tools").glob(f"*/{tool_name}"),
+                       key=lambda p: _version_key(p.parent.name))
+        if tools:
+            out = run([tools[-1], "dump", "badging", apk],
+                      project, check=False).stdout
+            m = re.search(r"(?m)^package: name='([^']+)'", out)
+            if m:
+                return m.group(1)
+    return ""
 
+
+def _resolve_device(adb: str, project: Path, serial: Optional[str]) -> str:
     run([adb, "start-server"], project, timeout=60)
     lines = run([adb, "devices"], project, timeout=60).stdout.splitlines()[1:]
     devices = [x.split() for x in lines if len(x.split()) >= 2]
     ready = [x[0] for x in devices if x[1] == "device"]
+    if serial:
+        if serial in ready:
+            return serial
+        raise DevError(f"Device '{serial}' is not connected or not ready.")
     if not ready:
         if any(x[1] == "unauthorized" for x in devices):
             raise DeviceUnauthorized(
@@ -630,22 +686,45 @@ def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
                        "enable Developer options and USB debugging, then retry.")
     if len(ready) > 1:
         raise DevError("More than one Android device is connected. "
-                       "Disconnect the extras and retry.")
+                       "Specify a device (--device) or disconnect extras.")
+    return ready[0]
 
-    device = [adb, "-s", ready[0]]
-    package = ""
-    sdk = android_sdk(project)
-    if sdk:
-        for tool_name in ("aapt2", "aapt"):
-            tools = sorted((sdk / "build-tools").glob(f"*/{tool_name}"),
-                           key=lambda p: _version_key(p.parent.name))
-            if tools:
-                out = run([tools[-1], "dump", "badging", apk],
-                          project, check=False).stdout
-                m = re.search(r"(?m)^package: name='([^']+)'", out)
-                if m:
-                    package = m.group(1)
-                    break
+
+def install_apk(
+    project: Path,
+    apk: Optional[Path] = None,
+    reinstall: bool = False,
+    serial: Optional[str] = None,
+):
+    """Install and launch, then stop the ADB server."""
+    keep_server = False
+    try:
+        return _install_apk(project, apk, reinstall, serial)
+    except DeviceUnauthorized:
+        # The phone's approval prompt disappears if the server stops.
+        keep_server = True
+        raise
+    finally:
+        if not keep_server:
+            stop_adb(project)
+
+
+def _install_apk(
+    project: Path,
+    apk: Optional[Path],
+    reinstall: bool,
+    serial: Optional[str],
+):
+    adb = find_adb(project)
+    if not adb:
+        raise DevError("ADB was not found. Install Android platform-tools.")
+    apk = apk or find_apk(project)
+    if not apk or not apk.exists():
+        raise DevError("APK not found. Build the app first.")
+
+    target = _resolve_device(adb, project, serial)
+    device = [adb, "-s", target]
+    package = apk_package_name(project, apk)
 
     if reinstall and package:
         run([*device, "uninstall", package], project, check=False, timeout=120)
@@ -664,6 +743,54 @@ def _install_apk(project: Path, apk: Optional[Path], reinstall: bool):
          "android.intent.category.LAUNCHER", "1"],
         project, check=False, timeout=60)
     return package
+
+
+def read_app_logs(
+    project: Path,
+    serial: Optional[str] = None,
+    lines: int = 200,
+) -> str:
+    """Capture recent logcat lines for the app (and crashes), then stop ADB."""
+    adb = find_adb(project)
+    if not adb:
+        raise DevError("ADB was not found. Install Android platform-tools.")
+    keep_server = False
+    try:
+        target = _resolve_device(adb, project, serial)
+        device = [adb, "-s", target]
+        package = apk_package_name(project)
+        pid = ""
+        if package:
+            r = run([*device, "shell", "pidof", "-s", package],
+                    project, check=False, timeout=30)
+            pid = (r.stdout or "").strip().split()[0] if r.stdout.strip() else ""
+        if pid.isdigit():
+            out = run(
+                [*device, "logcat", "-d", "-v", "time", f"--pid={pid}",
+                 "-t", str(int(lines))],
+                project, check=False, timeout=60,
+            ).stdout
+            header = f"Logcat for {package} (PID {pid}):\n"
+            return header + (out.strip() or "(No log lines for this process yet.)")
+        raw = run(
+            [*device, "logcat", "-d", "-v", "time", "-t", str(max(int(lines), 400))],
+            project, check=False, timeout=60,
+        ).stdout
+        if package:
+            filtered = [
+                ln for ln in raw.splitlines()
+                if package in ln or "AndroidRuntime" in ln or "FATAL EXCEPTION" in ln
+            ]
+            if filtered:
+                return (f"Logcat filtered for {package} / crashes:\n"
+                        + "\n".join(filtered[-int(lines):]))
+        return "\n".join(raw.splitlines()[-int(lines):]) or "(Logcat is empty.)"
+    except DeviceUnauthorized:
+        keep_server = True
+        raise
+    finally:
+        if not keep_server:
+            stop_adb(project)
 
 
 def project_status(project: Path) -> dict:

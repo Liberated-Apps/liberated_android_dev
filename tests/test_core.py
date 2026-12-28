@@ -246,6 +246,43 @@ class TestTemplateAndProjects(unittest.TestCase):
             os.utime(src, (apk_mtime + 10, apk_mtime + 10))
             self.assertTrue(core.apk_freshness(proj)["stale"])
 
+    def test_workflow_includes_gradle_cache(self):
+        self.assertIn("gradle/actions/setup-gradle@v4", core.workflow_text())
+
+    def test_git_diff_and_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            core.init_git(proj)
+            core.set_git_identity(proj, "Test User", "test@example.com")
+            f = proj / "hello.txt"
+            f.write_text("line1\n", encoding="utf-8")
+            self.assertIn("+++ new file: hello.txt", core.git_diff(proj, "hello.txt"))
+            core.git_commit(proj, "feat: add hello")
+            commits = core.git_log(proj)
+            self.assertEqual(len(commits), 1)
+            self.assertEqual(commits[0]["subject"], "feat: add hello")
+            self.assertIn("feat: add hello", core.git_show_commit(proj, commits[0]["hash"]))
+            f.write_text("line1\nline2\n", encoding="utf-8")
+            self.assertIn("+line2", core.git_diff(proj, "hello.txt"))
+
+    def test_list_adb_devices_parses_models(self):
+        sample = (
+            "List of devices attached\n"
+            "emulator-5554          device product:sdk_gphone model:Pixel_8 device:emu\n"
+            "ABC12345               unauthorized usb:1-1\n"
+        )
+        fake_res = mock.Mock(returncode=0, stdout=sample, stderr="")
+        with (
+            mock.patch.object(core.build, "find_adb", return_value="/usr/bin/adb"),
+            mock.patch.object(core.build, "run", return_value=fake_res),
+            mock.patch.object(core.build, "stop_adb"),
+        ):
+            devices = core.list_adb_devices()
+            self.assertEqual(len(devices), 2)
+            self.assertEqual(devices[0]["serial"], "emulator-5554")
+            self.assertEqual(devices[0]["model"], "Pixel 8")
+            self.assertEqual(devices[1]["state"], "unauthorized")
+
 
 if __name__ == "__main__":
     unittest.main()
