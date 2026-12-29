@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from .process import APP_ID, APP_NAME, DevError, WINDOW_CLASS
+from .process import APP_ID, APP_NAME, DevError, WINDOW_CLASS, run, which
 
 ICON_PNG_BASE64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAMAAAD04JH5AAAAwFBMVEUfYMMhX8YQZ7ofYcQ3"
@@ -111,4 +111,6 @@ def install_desktop_entry() -> Path:
     icon.write_bytes(base64.b64decode(ICON_PNG_BASE64))
     entry.write_text(text, encoding="utf-8")
     entry.chmod(0o755)
+    if which("update-desktop-database"):
+        run(["update-desktop-database", entry.parent], check=False, timeout=30)
     return entry
