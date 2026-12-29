@@ -186,6 +186,7 @@ class TestTemplateAndProjects(unittest.TestCase):
             with self.assertRaises(core.DevError):
                 core.detect_project_files(p)
             (p / "gradlew").write_text("#!/bin/sh\n")
+            (p / "gradlew.bat").write_text("@echo off\r\n")
             (p / "settings.gradle.kts").write_text("")
             (p / "app").mkdir()
             (p / "app/build.gradle.kts").write_text("")
