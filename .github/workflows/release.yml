@@ -82,6 +82,7 @@ jobs:
 
   publish:
     needs: build
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -94,11 +95,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          ls -lh release-assets/
+          shopt -s nullglob
+          files=(release-assets/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "ERROR: No release binaries were built."
+            exit 1
+          fi
+          ls -lh "${files[@]}"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --repo "${{ github.repository }}" --clobber
+            gh release upload "$TAG" "${files[@]}" --repo "${{ github.repository }}" --clobber
           else
-            gh release create "$TAG" release-assets/* \
+            gh release create "$TAG" "${files[@]}" \
               --repo "${{ github.repository }}" \
               --title "Liberated Android Dev $TAG" \
               --generate-notes
