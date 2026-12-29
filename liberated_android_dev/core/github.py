@@ -3,10 +3,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
+import zipfile
 
 from pathlib import Path
 from typing import Optional
@@ -56,10 +59,15 @@ def _gh(project: Optional[Path], *args, check=True):
 def install_gh(progress=None) -> str:
     """Install the official GitHub CLI release for this user (no root)."""
     report = _reporter(progress)
-    machine = os.uname().machine
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine)
+    machine = platform.machine().lower()
+    arch = {"x86_64": "amd64", "amd64": "amd64",
+            "aarch64": "arm64", "arm64": "arm64"}.get(machine)
     if not arch:
         raise DevError(f"No automatic GitHub CLI install for {machine}.")
+    is_win = sys.platform.startswith("win")
+    is_mac = sys.platform == "darwin"
+    if not (is_win or is_mac or sys.platform.startswith("linux")):
+        raise DevError(f"No automatic GitHub CLI install for {sys.platform}.")
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         report("Finding the latest GitHub CLI release…")
@@ -69,7 +77,18 @@ def install_gh(progress=None) -> str:
         assets = {a["name"]: a["browser_download_url"]
                   for a in release["assets"]}
         version = release["tag_name"].lstrip("v")
-        name = f"gh_{version}_linux_{arch}.tar.gz"
+        if is_win:
+            name = f"gh_{version}_windows_{arch}.zip"
+            member_path = "bin/gh.exe"
+            target_name = "gh.exe"
+        elif is_mac:
+            name = f"gh_{version}_macOS_{arch}.zip"
+            member_path = f"gh_{version}_macOS_{arch}/bin/gh"
+            target_name = "gh"
+        else:
+            name = f"gh_{version}_linux_{arch}.tar.gz"
+            member_path = f"gh_{version}_linux_{arch}/bin/gh"
+            target_name = "gh"
         sums = f"gh_{version}_checksums.txt"
         if name not in assets or sums not in assets:
             raise DevError("The expected GitHub CLI download was not found.")
@@ -79,15 +98,21 @@ def install_gh(progress=None) -> str:
         digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
         if f"{digest}  {name}" not in (folder / sums).read_text():
             raise DevError("GitHub CLI checksum verification failed.")
-        with tarfile.open(folder / name) as archive:
-            member = archive.getmember(f"gh_{version}_linux_{arch}/bin/gh")
-            LOCAL_BIN.mkdir(parents=True, exist_ok=True)
-            partial = LOCAL_BIN / "gh.part"
-            with archive.extractfile(member) as source, partial.open("wb") as out:
-                shutil.copyfileobj(source, out)
-        partial.chmod(0o755)
-        partial.replace(LOCAL_BIN / "gh")
-    return str(LOCAL_BIN / "gh")
+        LOCAL_BIN.mkdir(parents=True, exist_ok=True)
+        partial = LOCAL_BIN / f"{target_name}.part"
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(folder / name) as archive:
+                with archive.open(member_path) as source, partial.open("wb") as out:
+                    shutil.copyfileobj(source, out)
+        else:
+            with tarfile.open(folder / name) as archive:
+                member = archive.getmember(member_path)
+                with archive.extractfile(member) as source, partial.open("wb") as out:
+                    shutil.copyfileobj(source, out)
+        if not is_win:
+            partial.chmod(0o755)
+        partial.replace(LOCAL_BIN / target_name)
+    return str(LOCAL_BIN / target_name)
 
 
 def github_status() -> dict:

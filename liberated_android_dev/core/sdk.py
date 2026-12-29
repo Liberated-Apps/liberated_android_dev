@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import tempfile
 
 from pathlib import Path
@@ -121,11 +122,12 @@ def _installed_on_disk(sdk: Optional[Path]) -> set[str]:
     found = set()
     if not sdk or not sdk.is_dir():
         return found
-    for folder, marker in (("platforms", "android.jar"), ("build-tools", "aapt")):
+    exe = ".exe" if os.name == "nt" else ""
+    for folder, marker in (("platforms", "android.jar"), ("build-tools", f"aapt{exe}")):
         for child in (sdk / folder).glob("*"):
             if (child / marker).exists() or (child / "package.xml").exists():
                 found.add(f"{folder}/{child.name}")
-    if (sdk / "platform-tools" / "adb").exists():
+    if (sdk / "platform-tools" / f"adb{exe}").exists():
         found.add("platform-tools")
     return found
 
@@ -142,18 +144,29 @@ def _java_major(java) -> Optional[int]:
 
 def find_jdk() -> tuple[Optional[Path], Optional[int]]:
     """Find a JDK (java and javac), preferring one that is version 17+."""
+    exe = ".exe" if os.name == "nt" else ""
     homes = []
     if os.environ.get("JAVA_HOME"):
         homes.append(Path(os.environ["JAVA_HOME"]))
     javac = which("javac")
     if javac:
         homes.append(Path(javac).resolve().parent.parent)
-    homes += sorted(Path("/usr/lib/jvm").glob("*"), reverse=True)
+    if sys.platform == "darwin":
+        homes += sorted(Path("/Library/Java/JavaVirtualMachines").glob("*/Contents/Home"),
+                        reverse=True)
+    elif os.name == "nt":
+        for root in (os.environ.get("ProgramFiles", r"C:\Program Files"),):
+            for vendor in ("Java", "Eclipse Adoptium", "Microsoft", "Android"):
+                homes += sorted((Path(root) / vendor).glob("*"), reverse=True)
+    else:
+        homes += sorted(Path("/usr/lib/jvm").glob("*"), reverse=True)
 
     fallback = (None, None)
     for home in homes:
-        if (home / "bin/java").exists() and (home / "bin/javac").exists():
-            major = _java_major(home / "bin/java")
+        java_bin = home / "bin" / f"java{exe}"
+        javac_bin = home / "bin" / f"javac{exe}"
+        if java_bin.exists() and javac_bin.exists():
+            major = _java_major(java_bin)
             if major and major >= 17:
                 return home, major
             if major and not fallback[0]:
@@ -221,6 +234,10 @@ def _sdk_candidates(info_path: Optional[Path]):
         found = _local_properties_sdk(Path(project))
         if found:
             yield found
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        yield Path(os.environ["LOCALAPPDATA"]) / "Android" / "Sdk"
+    if sys.platform == "darwin":
+        yield Path.home() / "Library" / "Android" / "sdk"
     yield Path.home() / "Android" / "Sdk"
 
 
@@ -439,7 +456,7 @@ def install_system_package(package: str, progress=None):
 
 def install_android_cli(progress=None):
     """Run Google's official installer (with the user's consent in the GUI)."""
-    if not which("pkexec"):
+    if not sys.platform.startswith("linux") or not which("pkexec"):
         raise DevError(f"Install the Android CLI from {ANDROID_CLI_PAGE}")
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / "install.sh"

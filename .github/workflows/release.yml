@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload assets to (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux
+            gui: Liberated-Android-Dev-Linux
+            cli: liberated-android-dev-cli-linux
+          - os: windows-latest
+            label: windows
+            gui: Liberated-Android-Dev-Windows.exe
+            cli: liberated-android-dev-cli-windows.exe
+          - os: macos-latest
+            label: macos
+            gui: Liberated-Android-Dev-macOS
+            cli: liberated-android-dev-cli-macos
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tkinter (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip -r requirements-build.txt
+
+      - name: Build executables
+        run: |
+          pyinstaller --noconfirm --clean liberated-android-dev-gui.spec
+          pyinstaller --noconfirm --clean liberated-android-dev-cli.spec
+
+      - name: Smoke test CLI executable (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          ./dist/${{ matrix.cli }} --version
+          ./dist/${{ matrix.cli }} --help
+
+      - name: Smoke test CLI executable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\dist\${{ matrix.cli }} --version
+          .\dist\${{ matrix.cli }} --help
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.label }}
+          path: |
+            dist/${{ matrix.gui }}
+            dist/${{ matrix.cli }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          ls -lh release-assets/
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "Liberated Android Dev $TAG" \
+              --generate-notes
+          fi

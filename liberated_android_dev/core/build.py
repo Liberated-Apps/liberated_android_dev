@@ -699,7 +699,8 @@ def resign_with_local_key(
     jdk, _ = find_jdk()
     if not sdk or not jdk:
         return None
-    tools = sorted((sdk / "build-tools").glob("*/apksigner"),
+    apksigner_name = "apksigner.bat" if os.name == "nt" else "apksigner"
+    tools = sorted((sdk / "build-tools").glob(f"*/{apksigner_name}"),
                    key=lambda p: _version_key(p.parent.name))
     if not tools:
         return None
@@ -719,7 +720,8 @@ def resign_with_local_key(
     store = Path.home() / ".android" / "debug.keystore"
     if not store.exists():
         store.parent.mkdir(parents=True, exist_ok=True)
-        run([jdk / "bin/keytool", "-genkeypair", "-keystore", store,
+        keytool_name = "keytool.exe" if os.name == "nt" else "keytool"
+        run([jdk / "bin" / keytool_name, "-genkeypair", "-keystore", store,
              "-storepass", "android", "-keypass", "android",
              "-alias", "androiddebugkey", "-keyalg", "RSA", "-keysize", "2048",
              "-validity", "10000", "-dname", "CN=Android Debug,O=Android,C=US"],
@@ -845,7 +847,8 @@ def find_adb(project: Optional[Path] = None) -> Optional[str]:
     if which("adb"):
         return which("adb")
     sdk = android_sdk(project)
-    adb = sdk / "platform-tools/adb" if sdk else None
+    adb_name = "adb.exe" if os.name == "nt" else "adb"
+    adb = sdk / "platform-tools" / adb_name if sdk else None
     return str(adb) if adb and adb.exists() else None
 
 
@@ -890,8 +893,9 @@ def apk_package_name(project: Path, apk: Optional[Path] = None) -> str:
     sdk = android_sdk(project)
     if not sdk:
         return ""
+    suffix = ".exe" if os.name == "nt" else ""
     for tool_name in ("aapt2", "aapt"):
-        tools = sorted((sdk / "build-tools").glob(f"*/{tool_name}"),
+        tools = sorted((sdk / "build-tools").glob(f"*/{tool_name}{suffix}"),
                        key=lambda p: _version_key(p.parent.name))
         if tools:
             out = run([tools[-1], "dump", "badging", apk],

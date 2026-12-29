@@ -5,20 +5,24 @@ Bug reports via Issues are welcome; pull requests are not currently accepted!
 Create, build and test Android apps from a desktop app or the command line.
 Both use the same engine (`liberated_android_dev/core/`).
  
-> **Linux (x86_64) only:** Prebuilt downloads are currently for **Linux only**
-> (developed and tested on Linux Mint). They will **not** run on Windows or
-> macOS.
+> **Supported platform:** Developed and tested on **Linux (x86_64, Linux Mint)**.
+> Experimental **Windows** (`Liberated-Android-Dev-Windows.exe`) and **macOS**
+> (`Liberated-Android-Dev-macOS`) builds are generated and smoke-tested via
+> GitHub Actions, but have not yet been fully desktop-tested.
 
 | Dark theme | Light theme |
 |---|---|
 | ![Liberated Android Dev (Dark)](docs/screenshots/app-dark.png) | ![Liberated Android Dev (Light)](docs/screenshots/app-light.png) |
 
-## Download and run (Linux)
+## Download and run
 
-You do **not** need the source code or Python to use the app:
+You do **not** need the source code or Python to use the app. Download the
+file for your operating system from the
+[**Releases**](https://github.com/Liberated-Apps/liberated_android_dev/releases)
+page:
 
-1. Open the [**Releases**](https://github.com/Liberated-Apps/liberated_android_dev/releases)
-   page and download **`Liberated-Android-Dev-Linux`** (desktop app).
+### Linux (recommended)
+1. Download **`Liberated-Android-Dev-Linux`** (desktop app).
    *(If you also want the optional terminal tool, download `liberated-android-dev-cli-linux`.)*
 2. Move it to a folder where you want to keep it (for example `~/Applications/`).
 3. Allow it to run:
@@ -28,6 +32,12 @@ You do **not** need the source code or Python to use the app:
 4. Double-click **`Liberated-Android-Dev-Linux`** to launch it.
 5. *(Recommended)* Click **Add to app menu** in the app so it appears in your
    application menu and panel with its proper app icon.
+
+### Windows & macOS (experimental)
+- **Windows:** Download **`Liberated-Android-Dev-Windows.exe`** and run it
+  (Windows SmartScreen may ask you to confirm since it is unsigned).
+- **macOS:** Download **`Liberated-Android-Dev-macOS`**, run `chmod +x Liberated-Android-Dev-macOS`,
+  and launch it (you may need to allow it under System Settings → Privacy & Security).
  
 ## What you need
  

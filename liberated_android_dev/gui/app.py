@@ -1491,6 +1491,9 @@ class App:
         except (OSError, ValueError, IndexError, AttributeError):
             self.resource_label.configure(text="Resource use unavailable")
             return
+        if not found and not installed:
+            self.resource_label.configure(text="Resource monitor is Linux-only")
+            return
         now = time.monotonic()
         span, cores = now - self._sampled, os.cpu_count() or 1
         rows = {}

@@ -92,8 +92,12 @@ def open_external(target: str | Path) -> bool:
     """Open a URL or folder using the desktop handler without terminal noise."""
     target_str = str(target)
     try:
+        if sys.platform.startswith("win"):
+            os.startfile(target_str)  # type: ignore[attr-defined]
+            return True
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
         subprocess.Popen(
-            ["xdg-open", target_str],
+            [opener, target_str],
             env=child_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

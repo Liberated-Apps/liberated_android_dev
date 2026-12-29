@@ -32,6 +32,8 @@ def process_snapshot() -> list[dict]:
     This app, everything it started, and Gradle/Kotlin daemons and ADB
     servers of this user (they detach from whatever started them).
     """
+    if not sys.platform.startswith("linux") or not Path("/proc").is_dir():
+        return []
     table = {}
     hertz = os.sysconf("SC_CLK_TCK")
     page = os.sysconf("SC_PAGE_SIZE")
@@ -81,7 +83,10 @@ def process_snapshot() -> list[dict]:
 
 
 def total_memory() -> int:
-    m = re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text())
+    meminfo = Path("/proc/meminfo")
+    if not meminfo.is_file():
+        return 0
+    m = re.search(r"MemTotal:\s+(\d+)", meminfo.read_text())
     return int(m.group(1)) * 1024 if m else 0
 
 
