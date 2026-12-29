@@ -1,5 +1,7 @@
 # Liberated Android Dev
  
+Bug reports via Issues are welcome; pull requests are not currently accepted!
+
 Create, build and test Android apps from a desktop app or the command line.
 Both use the same engine (`liberated_android_dev/core/`).
  
