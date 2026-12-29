@@ -82,11 +82,11 @@ keystore is configured, or `app/build/outputs/apk/debug/app-debug.apk` otherwise
  
 ### Release keystore signing
  
-If a project has a `keystore.properties` file, or there is a global
-`~/keystore.properties` file (`storeFile`, `storePassword`, `keyAlias`,
-`keyPassword`), or the `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
-`ANDROID_KEY_PASSWORD` (and optional `ANDROID_KEYSTORE_PATH`, defaulting to
-`~/release.keystore`) environment variables are set:
+If a project has a `keystore.properties` file, or you point to a shared one
+using `keystorePropertiesFile=/path/to/keystore.properties` in
+`~/.gradle/gradle.properties` (or the `ANDROID_KEYSTORE_PROPERTIES` environment
+variable), or set `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD` (and optional `ANDROID_KEYSTORE_PATH`):
  
 - **New apps** created with **New app…** automatically include shared signing
   for both `debug` (Android Studio's Run button) and `release` builds, plus an

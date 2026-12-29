@@ -1549,9 +1549,12 @@ def stop_gradle(project: Path, progress=None):
 
 _SIGNING_HEADER = """\
 val keystoreProps = Properties().apply {
-    val candidates = listOf(
+    val configuredPath = providers.gradleProperty("keystorePropertiesFile").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ANDROID_KEYSTORE_PROPERTIES")?.takeIf { it.isNotBlank() }
+    val candidates = listOfNotNull(
         rootProject.file("keystore.properties"),
-        file("${System.getProperty("user.home")}/keystore.properties")
+        configuredPath?.let { file(it) }
     )
     candidates.firstOrNull { it.isFile }?.inputStream()?.use { load(it) }
 }
@@ -1656,26 +1659,51 @@ def ensure_signing_config(project: Path) -> bool:
     return True
 
 
+def _read_properties(path: Path) -> dict[str, str]:
+    props: dict[str, str] = {}
+    if not path.is_file():
+        return props
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        props[key.strip()] = val.strip()
+    return props
+
+
 def read_signing_config(project: Path) -> Optional[dict]:
     """
-    Read release signing credentials from project/keystore.properties,
-    ~/keystore.properties, or ANDROID_KEYSTORE_* environment variables.
+    Read release signing credentials from:
+      1. project/keystore.properties
+      2. ANDROID_KEYSTORE_PROPERTIES environment variable
+      3. keystorePropertiesFile in ~/.gradle/gradle.properties
+      4. ANDROID_KEYSTORE_* environment variables
     Returns None if incomplete.
     """
+    candidates: list[tuple[Path, str]] = [
+        (project / "keystore.properties", "keystore.properties"),
+    ]
+    env_props = os.environ.get("ANDROID_KEYSTORE_PROPERTIES", "").strip()
+    if env_props:
+        candidates.append(
+            (Path(env_props).expanduser(), "ANDROID_KEYSTORE_PROPERTIES")
+        )
+    gradle_user_props = _read_properties(Path.home() / ".gradle/gradle.properties")
+    gradle_ks = gradle_user_props.get("keystorePropertiesFile", "").strip()
+    if gradle_ks:
+        candidates.append(
+            (Path(gradle_ks).expanduser(), "~/.gradle/gradle.properties")
+        )
+
     props: dict[str, str] = {}
     source = "environment"
-    for candidate, label in (
-        (project / "keystore.properties", "keystore.properties"),
-        (Path.home() / "keystore.properties", "~/keystore.properties"),
-    ):
+    props_dir = project
+    for candidate, label in candidates:
         if candidate.is_file():
+            props = _read_properties(candidate)
             source = label
-            for raw in candidate.read_text(encoding="utf-8").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, val = line.split("=", 1)
-                props[key.strip()] = val.strip()
+            props_dir = candidate.parent
             break
 
     def pick(prop_key: str, env_key: str) -> str:
@@ -1695,7 +1723,7 @@ def read_signing_config(project: Path) -> Optional[dict]:
 
     store_file = Path(store_raw).expanduser()
     if not store_file.is_absolute():
-        store_file = (project / store_file).resolve()
+        store_file = (props_dir / store_file).resolve()
     if not store_file.is_file():
         return None
 
