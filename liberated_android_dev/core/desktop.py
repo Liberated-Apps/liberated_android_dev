@@ -51,7 +51,11 @@ def _gui_command() -> Optional[list]:
     if getattr(sys, "frozen", False):
         program = Path(sys.executable).resolve()
         if program.name.startswith("liberated-android-dev-cli"):   # called from the CLI
-            program = program.with_name("liberated-android-dev-gui")
+            for candidate in ("Liberated-Android-Dev-Linux", "liberated-android-dev-gui"):
+                sibling = program.with_name(candidate)
+                if sibling.exists():
+                    return [sibling]
+            return None
         return [program] if program.exists() else None
     script = Path(__file__).resolve().parent.parent.parent / "main.py"
     return [Path(sys.executable), script] if script.exists() else None

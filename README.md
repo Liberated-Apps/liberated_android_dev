@@ -5,33 +5,29 @@ Bug reports via Issues are welcome; pull requests are not currently accepted!
 Create, build and test Android apps from a desktop app or the command line.
 Both use the same engine (`liberated_android_dev/core/`).
  
-Developed and tested on Linux (Linux Mint). Experimental build scripts for
-Windows (`scripts/build-windows.bat`) and macOS (`scripts/build-macos.sh`) are
-included, but those platforms are not officially supported yet.
+> **Linux (x86_64) only:** Prebuilt downloads are currently for **Linux only**
+> (developed and tested on Linux Mint). They will **not** run on Windows or
+> macOS.
 
 | Dark theme | Light theme |
 |---|---|
 | ![Liberated Android Dev (Dark)](docs/screenshots/app-dark.png) | ![Liberated Android Dev (Light)](docs/screenshots/app-light.png) |
 
-## Build and run
+## Download and run (Linux)
 
-```bash
-./scripts/build-linux.sh
-./dist/liberated-android-dev-gui        # desktop app
-./dist/liberated-android-dev-cli --help # command line
-```
+You do **not** need the source code or Python to use the app:
 
-Experimental builds on other platforms:
-
-- **macOS**: `./scripts/build-macos.sh`
-- **Windows**: `scripts\build-windows.bat`
-
-From source (Python 3.10+ with Tkinter, no third-party packages):
-
-```bash
-python3 main.py
-python3 -m liberated_android_dev --help
-```
+1. Open the [**Releases**](https://github.com/Liberated-Apps/liberated_android_dev/releases)
+   page and download **`Liberated-Android-Dev-Linux`** (desktop app).
+   *(If you also want the optional terminal tool, download `liberated-android-dev-cli-linux`.)*
+2. Move it to a folder where you want to keep it (for example `~/Applications/`).
+3. Allow it to run:
+   - **File manager (e.g. Linux Mint):** right-click the file → **Properties** →
+     **Permissions** → tick **Allow executing file as program**.
+   - **Or in a terminal:** `chmod +x Liberated-Android-Dev-Linux`
+4. Double-click **`Liberated-Android-Dev-Linux`** to launch it.
+5. *(Recommended)* Click **Add to app menu** in the app so it appears in your
+   application menu and panel with its proper app icon.
  
 ## What you need
  
@@ -149,7 +145,8 @@ profile. It is optional. Organisation usage may only be visible to owners.
  
 ## Add to the application menu
  
-Press **Add to app menu**, or run `./dist/liberated-android-dev-cli desktop`. This writes
+Press **Add to app menu**, or run `./liberated-android-dev-cli-linux desktop`
+(with `Liberated-Android-Dev-Linux` in the same folder). This writes
 `~/.local/share/applications/liberated-android-dev.desktop` and an icon.
 Keep the program where it is; if you move it, use **Update menu entry**.
  
@@ -183,6 +180,29 @@ no longer requires a cloud build and deletes the branch unless told not to.
  
 A conventional Android project with a Gradle wrapper, `settings.gradle(.kts)`
 and an `app/` module. New apps need a minimum SDK of 23 or newer.
+
+## Build from source
+
+Only needed if you want to run or package the Python source yourself
+(Python 3.10+ with Tkinter, no third-party runtime packages):
+
+```bash
+python3 main.py
+python3 -m liberated_android_dev --help
+```
+
+To build standalone Linux executables into `dist/`:
+
+```bash
+./scripts/build-linux.sh
+./dist/Liberated-Android-Dev-Linux            # desktop app
+./dist/liberated-android-dev-cli-linux --help # command line
+```
+
+Experimental build scripts for other platforms (not officially supported yet):
+
+- **macOS**: `./scripts/build-macos.sh`
+- **Windows**: `scripts\build-windows.bat`
  
 ## Safety
  

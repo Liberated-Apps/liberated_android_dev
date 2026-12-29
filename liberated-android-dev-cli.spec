@@ -1,6 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
 
+_name = (
+    'liberated-android-dev-cli-windows' if sys.platform.startswith('win')
+    else 'liberated-android-dev-cli-macos' if sys.platform == 'darwin'
+    else 'liberated-android-dev-cli-linux'
+)
 _icon = (
     'assets/icon.ico' if sys.platform.startswith('win')
     else 'assets/icon.icns' if sys.platform == 'darwin'
@@ -28,7 +33,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='liberated-android-dev-cli',
+    name=_name,
     icon=_icon,
     debug=False,
     bootloader_ignore_signals=False,

@@ -1,6 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
 
+_name = (
+    'Liberated-Android-Dev-Windows' if sys.platform.startswith('win')
+    else 'Liberated-Android-Dev-macOS' if sys.platform == 'darwin'
+    else 'Liberated-Android-Dev-Linux'
+)
 _icon = (
     'assets/icon.ico' if sys.platform.startswith('win')
     else 'assets/icon.icns' if sys.platform == 'darwin'
@@ -28,7 +33,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='liberated-android-dev-gui',
+    name=_name,
     icon=_icon,
     debug=False,
     bootloader_ignore_signals=False,
