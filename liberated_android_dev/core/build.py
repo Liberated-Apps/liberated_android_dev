@@ -237,6 +237,8 @@ def create_android_project(
     hello = ensure_hello_android(destination)
     if hello:
         report("The start screen shows 'Hello Android'.")
+    if ensure_signing_config(destination):
+        report("Configured automatic keystore signing (debug & release) and versionCode.")
     missing = missing_local_components(destination)
     warnings = [
         f"{', '.join(missing)} is not installed. This only matters for local "
@@ -273,11 +275,203 @@ def stop_gradle(project: Path, progress=None):
                         or "Gradle daemons stopped.")
 
 
+_SIGNING_HEADER = """\
+val keystoreProps = Properties().apply {
+    val configuredPath = providers.gradleProperty("keystorePropertiesFile").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ANDROID_KEYSTORE_PROPERTIES")?.takeIf { it.isNotBlank() }
+    val candidates = listOfNotNull(
+        rootProject.file("keystore.properties"),
+        configuredPath?.let { file(it) }
+    )
+    candidates.firstOrNull { it.isFile }?.inputStream()?.use { load(it) }
+}
+
+fun signingProp(propKey: String, envKey: String): String? =
+    keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = signingProp("storeFile", "ANDROID_KEYSTORE_PATH")
+    ?: "${System.getProperty("user.home")}/release.keystore"
+val releaseStoreFile = file(releaseStorePath)
+val releaseStorePassword = signingProp("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingProp("keyAlias", "ANDROID_KEY_ALIAS")
+val releaseKeyPassword = signingProp("keyPassword", "ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile.exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
+// Automatically increases every 10 seconds without manual edits or git history.
+val autoVersionCode = (System.currentTimeMillis() / 10_000L).toInt()
+"""
+
+_SIGNING_CONFIG_BLOCK = """\
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+"""
+
+
+def ensure_signing_config(project: Path) -> bool:
+    """
+    Add portable keystore signing (for both debug and release builds, including
+    Android Studio's Run button) and automatic versionCode to app/build.gradle.kts.
+    Leaves files alone if signing is already configured or unsupported.
+    """
+    gradle = project / "app/build.gradle.kts"
+    if not gradle.is_file():
+        return False
+    text = gradle.read_text(encoding="utf-8")
+    if "hasReleaseSigning" in text or "signingConfigs" in text:
+        return False
+    if "android {" not in text or "buildTypes {" not in text:
+        return False
+
+    if "import java.util.Properties" not in text:
+        text = "import java.util.Properties\n\n" + text
+
+    text = re.sub(
+        r"\nandroid\s*\{",
+        "\n" + _SIGNING_HEADER + "\nandroid {",
+        text,
+        count=1,
+    )
+    text = re.sub(
+        r"\bversionCode\s*=\s*\d+",
+        "versionCode = autoVersionCode",
+        text,
+        count=1,
+    )
+    text = re.sub(
+        r"(?m)^(\s*)buildTypes\s*\{",
+        _SIGNING_CONFIG_BLOCK + "\n\\1buildTypes {",
+        text,
+        count=1,
+    )
+    if re.search(r"(?m)^\s*debug\s*\{", text):
+        text = re.sub(
+            r"(?m)^(\s*debug\s*\{)",
+            "\\1\n            if (hasReleaseSigning) {\n"
+            "                signingConfig = signingConfigs.getByName(\"release\")\n"
+            "            }",
+            text,
+            count=1,
+        )
+    else:
+        text = re.sub(
+            r"(?m)^(\s*buildTypes\s*\{)",
+            "\\1\n        debug {\n"
+            "            if (hasReleaseSigning) {\n"
+            "                signingConfig = signingConfigs.getByName(\"release\")\n"
+            "            }\n        }",
+            text,
+            count=1,
+        )
+    text = re.sub(
+        r"(?m)^(\s*release\s*\{)",
+        "\\1\n            if (hasReleaseSigning) {\n"
+        "                signingConfig = signingConfigs.getByName(\"release\")\n"
+        "            }",
+        text,
+        count=1,
+    )
+    gradle.write_text(text, encoding="utf-8")
+    return True
+
+
+def _read_properties(path: Path) -> dict[str, str]:
+    props: dict[str, str] = {}
+    if not path.is_file():
+        return props
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        props[key.strip()] = val.strip()
+    return props
+
+
+def read_signing_config(project: Path) -> Optional[dict]:
+    """
+    Read release signing credentials from:
+      1. project/keystore.properties
+      2. ANDROID_KEYSTORE_PROPERTIES environment variable
+      3. keystorePropertiesFile in ~/.gradle/gradle.properties
+      4. ANDROID_KEYSTORE_* environment variables
+    Returns None if incomplete.
+    """
+    candidates: list[tuple[Path, str]] = [
+        (project / "keystore.properties", "keystore.properties"),
+    ]
+    env_props = os.environ.get("ANDROID_KEYSTORE_PROPERTIES", "").strip()
+    if env_props:
+        candidates.append(
+            (Path(env_props).expanduser(), "ANDROID_KEYSTORE_PROPERTIES")
+        )
+    gradle_user_props = _read_properties(Path.home() / ".gradle/gradle.properties")
+    gradle_ks = gradle_user_props.get("keystorePropertiesFile", "").strip()
+    if gradle_ks:
+        candidates.append(
+            (Path(gradle_ks).expanduser(), "~/.gradle/gradle.properties")
+        )
+
+    props: dict[str, str] = {}
+    source = "environment"
+    props_dir = project
+    for candidate, label in candidates:
+        if candidate.is_file():
+            props = _read_properties(candidate)
+            source = label
+            props_dir = candidate.parent
+            break
+
+    def pick(prop_key: str, env_key: str) -> str:
+        val = props.get(prop_key, "").strip()
+        return val if val else os.environ.get(env_key, "").strip()
+
+    store_raw = pick("storeFile", "ANDROID_KEYSTORE_PATH")
+    if not store_raw:
+        default_store = Path.home() / "release.keystore"
+        if default_store.is_file():
+            store_raw = str(default_store)
+    store_password = pick("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+    key_alias = pick("keyAlias", "ANDROID_KEY_ALIAS")
+    key_password = pick("keyPassword", "ANDROID_KEY_PASSWORD")
+    if not (store_raw and store_password and key_alias and key_password):
+        return None
+
+    store_file = Path(store_raw).expanduser()
+    if not store_file.is_absolute():
+        store_file = (props_dir / store_file).resolve()
+    if not store_file.is_file():
+        return None
+
+    return {
+        "store_file": store_file,
+        "store_password": store_password,
+        "key_alias": key_alias,
+        "key_password": key_password,
+        "source": source,
+    }
+
+
 def find_apk(project: Path) -> Optional[Path]:
-    """Return the default debug APK, or the newest APK under outputs/apk."""
-    default = project / "app/build/outputs/apk/debug/app-debug.apk"
-    if default.is_file():
-        return default
+    """Return the built APK, preferring release when a keystore is configured."""
+    release_apk = project / "app/build/outputs/apk/release/app-release.apk"
+    debug_apk = project / "app/build/outputs/apk/debug/app-debug.apk"
+    if read_signing_config(project) and release_apk.is_file():
+        return release_apk
+    if debug_apk.is_file():
+        return debug_apk
     apk_root = project / "app/build/outputs/apk"
     if not apk_root.is_dir():
         return None
@@ -356,14 +550,35 @@ def run_gradle_task(
 
 def local_build(project: Path, progress=None, keep_minutes: int = 0):
     """
-    Build here. keep_minutes=0 stops Gradle straight afterwards; otherwise
-    its daemon stays for faster rebuilds and expires when idle that long.
+    Build here. Uses :app:assembleRelease when a release keystore is configured,
+    else :app:assembleDebug. Re-signs app-release-unsigned.apk automatically for
+    older projects without a signingConfigs block.
+    keep_minutes=0 stops Gradle straight afterwards; otherwise its daemon stays
+    for faster rebuilds and expires when idle that long.
     """
+    signing = read_signing_config(project)
+    task = ":app:assembleRelease" if signing else ":app:assembleDebug"
+    expected = project / (
+        "app/build/outputs/apk/release/app-release.apk" if signing
+        else "app/build/outputs/apk/debug/app-debug.apk"
+    )
+    if signing:
+        _reporter(progress)(
+            f"Release keystore found ({signing['source']}, alias "
+            f"'{signing['key_alias']}'); building signed release APK."
+        )
     run_gradle_task(
-        project, ":app:assembleDebug", progress=progress,
+        project, task, progress=progress,
         keep_minutes=keep_minutes,
     )
-    apk = find_apk(project)
+    if signing and not expected.is_file():
+        unsigned = expected.parent / "app-release-unsigned.apk"
+        if unsigned.is_file():
+            shutil.copy2(unsigned, expected)
+            signed_with = resign_with_local_key(expected, project, signing)
+            if signed_with:
+                _reporter(progress)(f"Signed with {signed_with}.")
+    apk = expected if expected.is_file() else find_apk(project)
     if not apk:
         raise DevError("Gradle completed but the expected APK was not found.")
     return apk
@@ -472,22 +687,36 @@ def _failure_summary(log: str) -> str:
     return "\n".join(lines[-15:])
 
 
-def resign_with_local_key(apk: Path, project: Path) -> bool:
+def resign_with_local_key(
+    apk: Path, project: Path, signing: Optional[dict] = None
+) -> Optional[str]:
     """
-    Each cloud machine has a new debug key, so Android would refuse to update
-    the app on the phone. Sign with this computer's debug key instead.
+    Re-sign a cloud-built APK with the project's release keystore when
+    configured, else with this computer's debug keystore. Returns a description
+    of the key used, or None when build-tools or JDK are missing.
     """
     sdk = android_sdk(project)
     jdk, _ = find_jdk()
     if not sdk or not jdk:
-        return False
+        return None
     tools = sorted((sdk / "build-tools").glob("*/apksigner"),
                    key=lambda p: _version_key(p.parent.name))
     if not tools:
-        return False
-    store = Path.home() / ".android" / "debug.keystore"
+        return None
     env = {"JAVA_HOME": str(jdk),
            "PATH": f"{jdk / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+    if signing:
+        env["_LAD_KS_PASS"] = signing["store_password"]
+        env["_LAD_KEY_PASS"] = signing["key_password"]
+        run([tools[-1], "sign", "--ks", signing["store_file"],
+             "--ks-pass", "env:_LAD_KS_PASS",
+             "--key-pass", "env:_LAD_KEY_PASS",
+             "--ks-key-alias", signing["key_alias"],
+             apk], env=env, timeout=300)
+        return (f"your release keystore ({signing['source']}, alias "
+                f"'{signing['key_alias']}')")
+
+    store = Path.home() / ".android" / "debug.keystore"
     if not store.exists():
         store.parent.mkdir(parents=True, exist_ok=True)
         run([jdk / "bin/keytool", "-genkeypair", "-keystore", store,
@@ -498,7 +727,7 @@ def resign_with_local_key(apk: Path, project: Path) -> bool:
     run([tools[-1], "sign", "--ks", store, "--ks-pass", "pass:android",
          "--key-pass", "pass:android", "--ks-key-alias", "androiddebugkey",
          apk], env=env, timeout=300)
-    return True
+    return "this computer's debug key"
 
 
 def cloud_build(project: Path, progress=None):
@@ -529,7 +758,11 @@ def cloud_build(project: Path, progress=None):
     report("Taking a snapshot of your current files…")
     sha = _snapshot_commit(project)
     branch = f"{BUILD_PREFIX}{time.strftime('%Y%m%d-%H%M%S')}-{sha[:7]}"
-    dest = project / "app/build/outputs/apk/debug"
+    signing = read_signing_config(project)
+    dest = project / (
+        "app/build/outputs/apk/release" if signing
+        else "app/build/outputs/apk/debug"
+    )
 
     _pending(project, add=branch)
     try:
@@ -591,14 +824,15 @@ def cloud_build(project: Path, progress=None):
             apks = sorted(Path(temp).rglob("*.apk"))
             if not apks:
                 raise DevError("The build produced no APK.")
-            target = dest / "app-debug.apk"
+            target = dest / ("app-release.apk" if signing else "app-debug.apk")
             shutil.copy2(apks[0], target)
     finally:
         _remove_cloud_build(project, repo, branch, report)
 
     try:
-        if resign_with_local_key(target, project):
-            report("Signed with this computer's debug key.")
+        signed_with = resign_with_local_key(target, project, signing)
+        if signed_with:
+            report(f"Signed with {signed_with}.")
         else:
             report("Note: build-tools or JDK missing, so the cloud's signing "
                    "key was kept. Updating an installed app may fail.")
@@ -803,6 +1037,8 @@ def project_status(project: Path) -> dict:
     info["apk_path"] = str(freshness["path"]) if freshness["path"] else None
     info["apk_mtime"] = freshness["mtime"]
     info["apk_stale"] = freshness["stale"]
+    signing = read_signing_config(project)
+    info["signing"] = signing["source"] if signing else None
     if info["git"] and which("git"):
         info["commits"] = has_commits(project)
         info["changes"] = len(changed_files(project))

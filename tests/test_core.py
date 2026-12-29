@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -282,6 +283,48 @@ class TestTemplateAndProjects(unittest.TestCase):
             self.assertEqual(devices[0]["serial"], "emulator-5554")
             self.assertEqual(devices[0]["model"], "Pixel 8")
             self.assertEqual(devices[1]["state"], "unauthorized")
+
+    def test_ensure_signing_config_and_read_signing_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "app_proj"
+            gradle = proj / "app/build.gradle.kts"
+            gradle.parent.mkdir(parents=True)
+            gradle.write_text(
+                "plugins {\n    alias(libs.plugins.android.application)\n}\n\n"
+                "android {\n    defaultConfig {\n        versionCode = 1\n    }\n"
+                "    buildTypes {\n        release {\n            isMinifyEnabled = false\n        }\n    }\n}\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(core.ensure_signing_config(proj))
+            text = gradle.read_text(encoding="utf-8")
+            self.assertIn("import java.util.Properties", text)
+            self.assertIn("versionCode = autoVersionCode", text)
+            self.assertIn('providers.gradleProperty("keystorePropertiesFile")', text)
+            self.assertEqual(text.count('signingConfig = signingConfigs.getByName("release")'), 2)
+            self.assertFalse(core.ensure_signing_config(proj))
+
+            ks_dir = root / "My Data/Android"
+            ks_dir.mkdir(parents=True)
+            ks = ks_dir / "release.keystore"
+            ks.write_bytes(b"dummy")
+            ks_props = ks_dir / "keystore.properties"
+            ks_props.write_text(
+                f"storeFile={ks}\nstorePassword=pw\nkeyAlias=liberated-apps\nkeyPassword=pw\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"ANDROID_KEYSTORE_PROPERTIES": str(ks_props)}, clear=False):
+                cfg = core.read_signing_config(proj)
+                self.assertIsNotNone(cfg)
+                self.assertEqual(cfg["key_alias"], "liberated-apps")
+                self.assertEqual(cfg["store_file"], ks)
+                dbg = proj / "app/build/outputs/apk/debug/app-debug.apk"
+                rel = proj / "app/build/outputs/apk/release/app-release.apk"
+                dbg.parent.mkdir(parents=True)
+                rel.parent.mkdir(parents=True)
+                dbg.write_bytes(b"d")
+                rel.write_bytes(b"r")
+                self.assertEqual(core.find_apk(proj), rel)
 
 
 if __name__ == "__main__":
