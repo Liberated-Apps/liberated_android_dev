@@ -82,14 +82,18 @@ keystore is configured, or `app/build/outputs/apk/debug/app-debug.apk` otherwise
  
 ### Release keystore signing
  
-If a project has a `keystore.properties` file (`storeFile`, `storePassword`,
-`keyAlias`, `keyPassword`) or the `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (and optional
-`ANDROID_KEYSTORE_PATH`, defaulting to `~/release.keystore`) environment
-variables set:
+If a project has a `keystore.properties` file, or there is a global
+`~/keystore.properties` file (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`), or the `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD` (and optional `ANDROID_KEYSTORE_PATH`, defaulting to
+`~/release.keystore`) environment variables are set:
  
+- **New apps** created with **New app…** automatically include shared signing
+  for both `debug` (Android Studio's Run button) and `release` builds, plus an
+  automatic timestamp-based `versionCode` so you never need to bump it manually.
 - **Build locally** runs `:app:assembleRelease` and outputs a signed
-  `app-release.apk`.
+  `app-release.apk` (also re-signing `app-release-unsigned.apk` for older
+  projects without a `signingConfigs` block).
 - **Build APK in the cloud** still leaves `*.keystore` and `keystore.properties`
   out of the uploaded snapshot, then re-signs the downloaded APK locally with
   your release keystore (passing passwords via environment variables, never
