@@ -17,8 +17,8 @@ Repository = "https://github.com/Liberated-Apps/liberated_android_dev"
 Issues = "https://github.com/Liberated-Apps/liberated_android_dev/issues"
 
 [project.scripts]
-android-dev = "liberated_android_dev.cli:main"
-liberated-android-dev = "liberated_android_dev.cli:main"
+liberated-android-dev-cli = "liberated_android_dev.cli:main"
+liberated-android-dev-gui = "liberated_android_dev.gui:main"
 
 [tool.setuptools.packages.find]
 include = ["liberated_android_dev*"]

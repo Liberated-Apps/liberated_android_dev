@@ -50,8 +50,8 @@ def _data_home() -> Path:
 def _gui_command() -> Optional[list]:
     if getattr(sys, "frozen", False):
         program = Path(sys.executable).resolve()
-        if program.name.startswith("android-dev"):   # called from the CLI
-            program = program.with_name("LiberatedAndroidDev")
+        if program.name.startswith("liberated-android-dev-cli"):   # called from the CLI
+            program = program.with_name("liberated-android-dev-gui")
         return [program] if program.exists() else None
     script = Path(__file__).resolve().parent.parent.parent / "main.py"
     return [Path(sys.executable), script] if script.exists() else None

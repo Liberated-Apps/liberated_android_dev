@@ -33,7 +33,7 @@ def _login(scope="workflow", refresh=False):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="android-dev",
+        prog="liberated-android-dev-cli",
         description="Liberated Android Dev: create, build, test and save "
                     "Android apps.",
     )
@@ -64,7 +64,7 @@ def build_parser():
     add("detect", "Check that the folder is an Android project")
     code = add("code", "Open the folder containing your Kotlin files")
     code.add_argument("--print", action="store_true", dest="only_print",
-                      help="Only print the path, e.g. cd \"$(android-dev "
+                      help="Only print the path, e.g. cd \"$(liberated-android-dev-cli "
                            "code --print)\"")
 
     build = add("build", "Build an APK (release-signed if keystore configured, else debug)")
@@ -171,7 +171,7 @@ def _config(args):
 
 def _publish(project, args):
     if not core.github_status()["authenticated"]:
-        raise core.DevError("Run 'android-dev login' first.")
+        raise core.DevError("Run 'liberated-android-dev-cli login' first.")
     target = (args.owner, args.repo, args.visibility)
     plan = core.publish_plan(project, *target)
     if plan["blockers"]:
@@ -228,7 +228,7 @@ def _build(project, args):
     _say(f"APK: {core.local_build(project, keep_minutes=keep)}")
     if keep:
         _say(f"Gradle stays for {keep} idle minute(s). "
-             "Stop it with 'android-dev stop-daemons'.")
+             "Stop it with 'liberated-android-dev-cli stop-daemons'.")
     return 0
 
 

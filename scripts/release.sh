@@ -43,7 +43,7 @@ if ! bash scripts/build-linux.sh >"$LOG" 2>&1; then
 fi
 
 ASSETS=()
-for file in dist/LiberatedAndroidDev dist/android-dev; do
+for file in dist/liberated-android-dev-gui dist/liberated-android-dev-cli; do
   [ -x "$file" ] || { echo "ERROR: missing $file"; exit 1; }
   ASSETS+=("$file")
 done

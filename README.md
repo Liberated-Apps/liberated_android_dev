@@ -17,8 +17,8 @@ included, but those platforms are not officially supported yet.
 
 ```bash
 ./scripts/build-linux.sh
-./dist/LiberatedAndroidDev        # desktop app
-./dist/android-dev --help         # command line
+./dist/liberated-android-dev-gui        # desktop app
+./dist/liberated-android-dev-cli --help # command line
 ```
 
 Experimental builds on other platforms:
@@ -45,7 +45,7 @@ python3 -m liberated_android_dev --help
  
 Nothing is installed without asking. A cloud build needs no local JDK or SDK.
 If the wrong SDK is detected, use **Choose SDK folder…** in the new-app window,
-or `android-dev sdk "/path/to/Android SDK"`.
+or `liberated-android-dev-cli sdk "/path/to/Android SDK"`.
  
 ## Everyday workflow
  
@@ -76,7 +76,7 @@ Building and version control are separate. Branches are optional;
 **Settings…** holds the Android SDK folder (empty means automatic), your
 projects folder (**Open…** then lists what is in it), the agent kit template,
 **Appearance** (Light or Dark theme), and **Reopen last project on startup**.
-From a terminal: `android-dev config`.
+From a terminal: `liberated-android-dev-cli config`.
  
 ## Agent kit
  
@@ -149,7 +149,7 @@ profile. It is optional. Organisation usage may only be visible to owners.
  
 ## Add to the application menu
  
-Press **Add to app menu**, or run `./dist/android-dev desktop`. This writes
+Press **Add to app menu**, or run `./dist/liberated-android-dev-cli desktop`. This writes
 `~/.local/share/applications/liberated-android-dev.desktop` and an icon.
 Keep the program where it is; if you move it, use **Update menu entry**.
  

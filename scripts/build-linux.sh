@@ -100,7 +100,7 @@ echo "Building standalone GUI..."
 "$PYINSTALLER" \
     --noconfirm \
     --clean \
-    LiberatedAndroidDev.spec
+    liberated-android-dev-gui.spec
 
 # 9. Build CLI executable
 echo ""
@@ -109,7 +109,7 @@ echo "Building standalone CLI..."
 "$PYINSTALLER" \
     --noconfirm \
     --clean \
-    android-dev.spec
+    liberated-android-dev-cli.spec
 
 # 10. Report results
 echo ""
@@ -117,8 +117,8 @@ echo "=========================================="
 echo "           BUILD SUCCESSFUL"
 echo "=========================================="
 echo ""
-echo "GUI: $DIST_DIR/LiberatedAndroidDev"
-echo "CLI: $DIST_DIR/android-dev"
+echo "GUI: $DIST_DIR/liberated-android-dev-gui"
+echo "CLI: $DIST_DIR/liberated-android-dev-cli"
 echo ""
 echo "Both applications are standalone executables."
 echo "They do not require Python or pip on the target machine."

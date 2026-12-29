@@ -8,7 +8,7 @@ _icon = (
 )
 
 a = Analysis(
-    ['main.py'],
+    ['cli_entry.py'],
     pathex=[],
     binaries=[],
     datas=[],
@@ -28,7 +28,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='LiberatedAndroidDev',
+    name='liberated-android-dev-cli',
     icon=_icon,
     debug=False,
     bootloader_ignore_signals=False,
@@ -36,7 +36,7 @@ exe = EXE(
     upx=True,
     upx_exclude=[],
     runtime_tmpdir=None,
-    console=False,
+    console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
