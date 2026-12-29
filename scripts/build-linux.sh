@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
@@ -101,10 +100,7 @@ echo "Building standalone GUI..."
 "$PYINSTALLER" \
     --noconfirm \
     --clean \
-    --name LiberatedAndroidDev \
-    --windowed \
-    --onefile \
-    main.py
+    LiberatedAndroidDev.spec
 
 # 9. Build CLI executable
 echo ""
@@ -113,10 +109,7 @@ echo "Building standalone CLI..."
 "$PYINSTALLER" \
     --noconfirm \
     --clean \
-    --name android-dev \
-    --console \
-    --onefile \
-    cli_entry.py
+    android-dev.spec
 
 # 10. Report results
 echo ""

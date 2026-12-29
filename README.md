@@ -3,18 +3,29 @@
 Create, build and test Android apps from a desktop app or the command line.
 Both use the same engine (`liberated_android_dev/core/`).
  
-Developed for Linux Mint. Windows and macOS are not supported at present.
- 
+Developed and tested on Linux (Linux Mint). Experimental build scripts for
+Windows (`scripts/build-windows.bat`) and macOS (`scripts/build-macos.sh`) are
+included, but those platforms are not officially supported yet.
+
+| Dark theme | Light theme |
+|---|---|
+| ![Liberated Android Dev (Dark)](docs/screenshots/app-dark.png) | ![Liberated Android Dev (Light)](docs/screenshots/app-light.png) |
+
 ## Build and run
- 
+
 ```bash
 ./scripts/build-linux.sh
 ./dist/LiberatedAndroidDev        # desktop app
 ./dist/android-dev --help         # command line
 ```
- 
+
+Experimental builds on other platforms:
+
+- **macOS**: `./scripts/build-macos.sh`
+- **Windows**: `scripts\build-windows.bat`
+
 From source (Python 3.10+ with Tkinter, no third-party packages):
- 
+
 ```bash
 python3 main.py
 python3 -m liberated_android_dev --help

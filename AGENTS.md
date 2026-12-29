@@ -4,10 +4,10 @@ Desktop tool for creating and building Android projects. It is a Python app,
 not an Android app: there is no Gradle build here.
 
 ## Layout
-- `liberated_android_dev/core.py`: all logic. No UI code.
-- `liberated_android_dev/gui.py`: Tkinter UI only. Calls core.
+- `liberated_android_dev/core/`: all logic (modular package). No UI code.
+- `liberated_android_dev/gui/`: Tkinter UI only (`app.py`, `dialogs.py`, `theme.py`). Calls core.
 - `liberated_android_dev/cli.py`: terminal front end. Calls core.
-- `main.py`: GUI entry point. `README.md`: user documentation.
+- `main.py`: GUI entry point. `cli_entry.py`: CLI entry point. `README.md`: user documentation.
 - `scripts/build-linux.sh`: PyInstaller build. Do not run it directly; use release.sh.
 
 ## Rules

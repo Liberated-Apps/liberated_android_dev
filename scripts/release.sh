@@ -1,10 +1,25 @@
 #!/usr/bin/env bash
-# Build the Linux executables and publish them as a prerelease after you confirm.
-# Usage: scripts/release.sh [tag]
+# Build the Linux executables and publish them as a GitHub release after you confirm.
+# Usage:
+#   scripts/release.sh v0.1.0             # full public release
+#   scripts/release.sh --prerelease [tag] # dev prerelease (default: dev-YYYYMMDD-HHMM)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TAG="${1:-dev-$(date +%Y%m%d-%H%M)}"
+PRERELEASE=0
+if [ "${1:-}" = "--prerelease" ]; then
+  PRERELEASE=1
+  shift
+fi
+
+if [ -n "${1:-}" ]; then
+  TAG="$1"
+  [[ "$TAG" == dev-* || "$TAG" == *-* ]] && PRERELEASE=1
+else
+  TAG="dev-$(date +%Y%m%d-%H%M)"
+  PRERELEASE=1
+fi
+
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 LOG=/tmp/ladev-release.log
 
@@ -33,15 +48,19 @@ for file in dist/LiberatedAndroidDev dist/android-dev; do
   ASSETS+=("$file")
 done
 
-echo "Release $TAG (branch $BRANCH) will contain:"
+KIND=$([ "$PRERELEASE" -eq 1 ] && echo "prerelease" || echo "release")
+echo "GitHub $KIND $TAG (branch $BRANCH) will contain:"
 printf '  %s\n' "${ASSETS[@]}"
-read -r -p "Publish this prerelease to GitHub? Type yes to continue: " answer || true
+read -r -p "Publish this $KIND to GitHub? Type yes to continue: " answer || true
 [ "$answer" = "yes" ] || { echo "Cancelled."; exit 1; }
 
-gh release create "$TAG" "${ASSETS[@]}" \
-  --prerelease \
-  --target "$BRANCH" \
-  --title "Dev build: $TAG ($BRANCH)" \
-  --notes "Linux executables built from branch \`$BRANCH\`."
+GH_ARGS=(release create "$TAG" "${ASSETS[@]}" --target "$BRANCH")
+if [ "$PRERELEASE" -eq 1 ]; then
+  GH_ARGS+=(--prerelease --title "Dev build: $TAG ($BRANCH)"
+            --notes "Linux executables built from branch \`$BRANCH\`.")
+else
+  GH_ARGS+=(--title "Liberated Android Dev $TAG" --generate-notes)
+fi
 
+gh "${GH_ARGS[@]}"
 gh release view "$TAG" --json url -q .url

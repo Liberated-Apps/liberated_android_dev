@@ -1,6 +1,9 @@
 @echo off
+REM Experimental: Windows is not officially supported yet.
+cd /d "%~dp0\.."
+echo NOTE: Windows builds are experimental.
 python -m pip install -r requirements-build.txt
-pyinstaller --noconfirm --clean --name LiberatedAndroidDev --windowed --onefile main.py
-pyinstaller --noconfirm --clean --name android-dev --console --onefile cli_entry.py
+pyinstaller --noconfirm --clean LiberatedAndroidDev.spec
+pyinstaller --noconfirm --clean android-dev.spec
 echo Built files are in dist. Run on Windows to create Windows executables.
 pause

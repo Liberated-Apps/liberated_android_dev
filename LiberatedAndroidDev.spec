@@ -1,5 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 
+_icon = (
+    'assets/icon.ico' if sys.platform.startswith('win')
+    else 'assets/icon.icns' if sys.platform == 'darwin'
+    else None
+)
 
 a = Analysis(
     ['main.py'],
@@ -23,6 +29,7 @@ exe = EXE(
     a.datas,
     [],
     name='LiberatedAndroidDev',
+    icon=_icon,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

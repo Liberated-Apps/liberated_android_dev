@@ -2,7 +2,7 @@ import argparse
 import sys
 
 from pathlib import Path
-from . import core
+from . import __version__, core
 
 
 def _say(message):
@@ -37,6 +37,8 @@ def build_parser():
         description="Liberated Android Dev: create, build, test and save "
                     "Android apps.",
     )
+    parser.add_argument("--version", "-V", action="version",
+                        version=f"%(prog)s {__version__}")
     parser.add_argument("--project", "-p", default=".",
                         help="Android project root folder (default: here)")
     sub = parser.add_subparsers(dest="command", metavar="command")
@@ -65,7 +67,7 @@ def build_parser():
                       help="Only print the path, e.g. cd \"$(android-dev "
                            "code --print)\"")
 
-    build = add("build", "Build a debug APK")
+    build = add("build", "Build an APK (release-signed if keystore configured, else debug)")
     build.add_argument("--mode", choices=["local", "cloud"], default="cloud")
     build.add_argument("--keep-gradle", type=int, metavar="MINUTES",
                        help="Keep Gradle running for faster rebuilds "

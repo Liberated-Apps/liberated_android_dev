@@ -6,8 +6,15 @@ build-backend = "setuptools.build_meta"
 name = "liberated-android-dev"
 version = "0.1.0"
 description = "A beginner-friendly desktop and command-line Android development manager"
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Liberated-Apps/liberated_android_dev"
+Repository = "https://github.com/Liberated-Apps/liberated_android_dev"
+Issues = "https://github.com/Liberated-Apps/liberated_android_dev/issues"
 
 [project.scripts]
 android-dev = "liberated_android_dev.cli:main"
